@@ -1,67 +1,103 @@
 # Omarchy RSS Client
 
-A fork of [`sanjyay/rss-reeder`](https://github.com/sanjyay/rss-reeder) for Omarchy.
+> **Language:** English | [繁體中文](docs/README.zh-TW.md)
 
-**Attribution chain:** [`rafaelvzago/omarchy-rss-plugin`](https://github.com/rafaelvzago/omarchy-rss-plugin) → [`sanjyay/rss-reeder`](https://github.com/sanjyay/rss-reeder) → this repo. MIT license continues from the original author (Rafael Vzago); this fork preserves upstream attribution.
+A keyboard-friendly RSS 2.0 and Atom 1.0 reader bar widget for [Omarchy](https://omarchy.org), with Zen reading mode, independent UI/article typography controls, OPML management, and local-CLI AI digests.
 
-**Supported feeds:** public HTTPS feed URLs only. Do not add private feeds that embed tokens in the path (for example `/feed/<token>.xml`); those cannot be detected and rejected the way userinfo or secret query parameters are.
+![Reader overview](docs/screenshots/reader.png)
 
-## Features added in this fork
+## Features
 
-### Quick add feed
+### Reader & Feed Discovery
+- **RSS 2.0 & Atom 1.0**: Reads standard feeds including `<content:encoded>`, `<author>` / `<dc:creator>`, and HTML autodiscovery from regular blog URLs.
+- **Categories, Search & Filters**: Slide-out category drawer with unread counters, instant search (`/`), unread-only toggle, and paginated article list.
+- **Mark All Read**: Two-step confirmation (`A` or header button) to clear unread items safely.
 
 <details>
-<summary>open the feed composer directly from the reader top bar</summary>
+<summary>More reader screenshots (categories, quick add, mark all read)</summary>
 
+![Categories drawer](docs/screenshots/categories.png)
 ![Quick add feed](docs/screenshots/quick-add-feed.png)
+![Mark all read confirmation](docs/screenshots/mark-all-read-confirm.png)
 
 </details>
 
-### Edit existing feeds 
+### Zen Reading Mode & Full Article View
+- **Built-in Article Reader**: Read excerpts or fetch the full article (`F`) with paragraph-preserving readability extraction.
+- **Zen Mode (`Z`)**: Expands to a full-size centered reading layout with subtle reading progress bar, receding toolbar, and next/previous unread navigation (`N` / `P`).
+- **Quick Typography Adjustments**: Adjust article font size (`A-` / `A+` or `-` / `+`) and line spacing directly while reading.
 
 <details>
-<summary>update a feed URL, title, or category from Manage feeds using the same composer as add feed.</summary>
+<summary>Zen reading mode screenshot</summary>
+
+![Zen reading mode](docs/screenshots/reading-mode.png)
+
 </details>
 
-### Cleaner Manage feeds list
+### Independent Plugin & Article Font Sizes
+- Configure **Plugin font size** (`10–22px`) and **Article font size** (`12–24px`) independently under **Settings → Appearance**.
+- Plugin UI rows, badges, search fields, and menus automatically adapt their height to match the chosen plugin font size, while article reading views and AI digests follow the article font size.
+
+### AI Summary Digest (Local CLI)
+- **Large Zen Panel**: Opens directly on the expanded Zen panel (`S` or header `󰚩` button) for comfortable digest reading.
+- **Flexible Article Targeting**:
+  - **Unread**: Summarize all unread articles or only unread items in the current category.
+  - **Feed / Author**: Summarize articles belonging to a specific subscribed feed or a specific author (across feeds), with an optional `Unread only` filter.
+  - **Date Range**: Summarize `Today`, `3d`, `7d`, `30d`, or a custom `YYYY-MM-DD` range, with an optional `Unread only` filter.
+- **Local AI CLI Backends**: Uses your locally installed `claude`, `codex`, or `opencode` CLI (configurable under **Settings → AI Summary**, along with summary language `Auto` / `繁體中文` / `English` and optional model override).
+- **Mark Summarized as Read**: Mark all summarized articles as read with one click (`M`) or enable **Auto-mark read** to mark them automatically once a digest finishes.
+- **Original Article Links**: Lists every summarized article (`[1]..[N]`) at the end of the digest so you can jump straight to the original post in your browser without closing the summary.
+
+### Subscriptions & OPML
+- **Quick Add & Edit**: Add a new feed straight from the reader header, or edit feed URLs, titles, and categories in **Settings → Manage feeds**.
+- **OPML Import & Export**: Native file chooser integration for importing and exporting OPML subscription lists with category structure preserved.
 
 <details>
-<summary>
-removes the unused per-feed enable/disable circle and keeps edit/delete actions focused.
-</summary>
-</details>
+<summary>Settings and OPML screenshots</summary>
 
-### Mark all read action
-
-<details>
-<summary>quickly mark the current unread articles as read from the reader UI</summary>
-
-![](docs/screenshots/mark-all-read-confirm.png)
+![Settings](docs/screenshots/settings.png)
+![OPML import and export](docs/screenshots/opml.png)
 
 </details>
 
-### Zen mode for reading
+## Keyboard Shortcuts
 
-<details>
-<summary>open the article in Zen mode</summary>
+| Context | Key | Action |
+| --- | --- | --- |
+| **Reader list** | `J` / `K` or `↑` / `↓` | Select next / previous article |
+| | `Enter` | Open selected article |
+| | `M` | Toggle read / unread |
+| | `A` | Mark all read (press twice to confirm) |
+| | `R` | Refresh feeds |
+| | `/` | Focus search |
+| | `C` | Toggle category drawer |
+| | `S` | Open AI Summary |
+| **Article view** | `Z` | Toggle Zen mode |
+| | `F` | Fetch full article |
+| | `O` | Open original article in browser |
+| | `M` | Toggle read / unread |
+| | `+` / `-` | Increase / decrease article font size |
+| | `N` / `P` | Next / previous unread article (Zen mode) |
+| | `J` / `K`, `Space`, `PgUp`/`PgDn`, `Home`/`End` | Scroll article |
+| **AI Summary** | `M` | Mark all summarized articles as read |
+| | `Z` | Toggle Zen / compact panel width |
+| | `J` / `K`, `Space`, `PgUp`/`PgDn`, `Home`/`End` | Scroll digest |
+| **General** | `Esc` | Close overlay / go back / close panel |
 
-![](docs/screenshots/reading-mode.png)
+## Supported Feeds
 
-</details>
-
-## Bugfix & improvement
-
-- **Category dropdown hit-testing fix**: improves category selection behavior so the dropdown/overlay handles pointer interaction correctly.
+Public HTTPS feed URLs (`https://...`) only. Do not add private feeds that embed secret tokens in the URL path (for example `/feed/<token>.xml`); userinfo credentials and secret query parameters are rejected automatically, but path tokens cannot be detected.
 
 ## Requirements
 
 Runtime dependencies (typically already present on Omarchy / Arch):
 
 - `curl` — feed and article fetching
-- `python3` (`python` package) — OPML import validation and export file chooser helper
-- `python-gobject` — PyGObject (`gi` / Gio / GLib) for the XDG FileChooser portal save dialog
-- `xdg-desktop-portal` — desktop portal backend used by the save dialog
+- `python3` (`python` package) — OPML helper and local AI CLI runner
+- `python-gobject` — PyGObject (`gi` / Gio / GLib) for the XDG FileChooser export dialog
+- `xdg-desktop-portal` — desktop portal backend used by file dialogs
 - `omarchy-file-select` — OPML import file picker (provided by Omarchy)
+- Optional for AI Summary: one local AI CLI installed in `PATH` (`claude`, `codex`, or `opencode`)
 
 ## Install
 
@@ -90,6 +126,17 @@ Optional local data cleanup:
 rm -rf ~/.local/share/omarchy-rss-client
 ```
 
-## License
+## Documentation
 
-MIT. See [LICENSE](LICENSE).
+- [繁體中文說明](docs/README.zh-TW.md)
+- [Troubleshooting](docs/TROUBLESHOOTING.md)
+- [Development & Architecture](docs/DEVELOPMENT.md)
+- [Architecture Decision Records (ADRs)](docs/adr/)
+
+## Attribution & License
+
+A fork of [`sanjyay/rss-reeder`](https://github.com/sanjyay/rss-reeder) for Omarchy.
+
+**Attribution chain:** [`rafaelvzago/omarchy-rss-plugin`](https://github.com/rafaelvzago/omarchy-rss-plugin) → [`sanjyay/rss-reeder`](https://github.com/sanjyay/rss-reeder) → this repo.
+
+MIT License. See [LICENSE](LICENSE).
