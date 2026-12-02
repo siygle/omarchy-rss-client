@@ -1,14 +1,18 @@
 import QtQuick
+import QtQuick.Layouts
 import qs.Commons
+import qs.Commons as Commons
 import qs.Ui
+import "lib/model.mjs" as Model
 
 Item {
   id: root
 
   property alias text: input.text
   property string placeholderText: "Search articles... (/)"
-  property color contentForeground: Color.foreground
+  property color contentForeground: Commons.Color.foreground
   property string contentFontFamily: Style.font.family
+  property var uiFont: Model.uiFontMetrics(Style.font.body)
 
   signal cleared()
 
@@ -21,7 +25,7 @@ Item {
     root.cleared()
   }
 
-  height: Style.space(28)
+  height: Math.max(Style.space(28), root.uiFont.body + Style.space(16))
   implicitWidth: 160
 
   Rectangle {
@@ -30,33 +34,34 @@ Item {
     color: input.activeFocus
       ? Qt.rgba(contentForeground.r, contentForeground.g, contentForeground.b, 0.08)
       : Qt.rgba(contentForeground.r, contentForeground.g, contentForeground.b, 0.04)
-    border.color: input.activeFocus ? Color.accent : Qt.rgba(contentForeground.r, contentForeground.g, contentForeground.b, 0.1)
+    border.color: input.activeFocus ? Commons.Color.accent : Qt.rgba(contentForeground.r, contentForeground.g, contentForeground.b, 0.1)
     border.width: 1
 
-    Behavior on color { ColorAnimation { duration: 80 } }
-    Behavior on border.color { ColorAnimation { duration: 80 } }
+    Behavior on color { ColorAnimation { duration: Style.duration(80) } }
+    Behavior on border.color { ColorAnimation { duration: Style.duration(80) } }
 
-    Row {
+    RowLayout {
       anchors.fill: parent
       anchors.leftMargin: Style.space(6)
       anchors.rightMargin: Style.space(6)
       spacing: Style.space(4)
 
       Text {
-        anchors.verticalCenter: parent.verticalCenter
         text: "󰍉"
+        textFormat: Text.PlainText
         font.family: root.contentFontFamily
-        font.pixelSize: Style.font.caption
+        font.pixelSize: root.uiFont.caption
         color: Qt.rgba(root.contentForeground.r, root.contentForeground.g, root.contentForeground.b, 0.4)
       }
 
       SafeTextInput {
         id: input
+        Layout.fillWidth: true
+        Layout.fillHeight: true
         maximumLength: 256
-        anchors.verticalCenter: parent.verticalCenter
-        width: parent.width - Style.space(16) - (clearBtn.visible ? Style.space(16) : 0)
+        verticalAlignment: Text.AlignVCenter
         font.family: root.contentFontFamily
-        font.pixelSize: Style.font.body
+        font.pixelSize: root.uiFont.body
         color: root.contentForeground
         selectByMouse: true
         clip: true
@@ -66,7 +71,7 @@ Item {
           text: root.placeholderText
           textFormat: Text.PlainText
           font.family: root.contentFontFamily
-          font.pixelSize: Style.font.body
+          font.pixelSize: root.uiFont.body
           color: Qt.rgba(root.contentForeground.r, root.contentForeground.g, root.contentForeground.b, 0.3)
           visible: !input.text && !input.activeFocus
           verticalAlignment: Text.AlignVCenter
@@ -76,11 +81,11 @@ Item {
       Text {
         id: clearBtn
         visible: Boolean(input.text)
-        anchors.verticalCenter: parent.verticalCenter
         text: "󰅖"
+        textFormat: Text.PlainText
         font.family: root.contentFontFamily
-        font.pixelSize: Style.font.caption
-        color: clearMouse.containsMouse ? Color.accent : Qt.rgba(root.contentForeground.r, root.contentForeground.g, root.contentForeground.b, 0.4)
+        font.pixelSize: root.uiFont.caption
+        color: clearMouse.containsMouse ? Commons.Color.accent : Qt.rgba(root.contentForeground.r, root.contentForeground.g, root.contentForeground.b, 0.4)
 
         MouseArea {
           id: clearMouse

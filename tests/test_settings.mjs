@@ -1,11 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createRequire } from "node:module";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
-
-const require = createRequire(import.meta.url);
-const Model = require(join(dirname(fileURLToPath(import.meta.url)), "..", "Model.js"));
+import * as Model from "../lib/model.mjs";
 
 test("bar section is left, center, or right", () => {
   assert.equal(Model.barSection("left"), "left");
@@ -618,3 +613,21 @@ test("generateOpml round-trip preserves categorized and uncategorized subscripti
 
 
 
+
+test("uiFontSize clamps independently from readerFontSize and uiFontMetrics scales UI tokens", () => {
+  assert.equal(Model.uiFontSize(undefined), Model.DEFAULT_UI_FONT_SIZE);
+  assert.equal(Model.uiFontSize("", 14), 14);
+  assert.equal(Model.uiFontSize(6), Model.MIN_UI_FONT_SIZE);
+  assert.equal(Model.uiFontSize(40), Model.MAX_UI_FONT_SIZE);
+  assert.equal(Model.uiFontSize(15.6), 16);
+
+  const small = Model.uiFontMetrics(12);
+  const large = Model.uiFontMetrics(18);
+  assert.equal(small.body, 12);
+  assert.equal(large.body, 18);
+  assert.ok(large.caption > small.caption);
+  assert.ok(large.subtitle > small.subtitle);
+  assert.ok(large.title > small.title);
+  assert.ok(large.icon > small.icon);
+  assert.equal(Model.readerFontSize(20), 20);
+});

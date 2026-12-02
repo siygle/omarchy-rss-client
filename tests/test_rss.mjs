@@ -1,13 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import * as Model from "../lib/model.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-const require = createRequire(import.meta.url);
-const Model = require(join(root, "Model.js"));
 const fixture = readFileSync(join(root, "tests/fixtures/sample.rss.xml"), "utf8");
 
 test("RSS 2.0 fixture yields listable items with guid-or-link identity", () => {
@@ -116,4 +114,28 @@ test("Hey-style Atom fixture lists entries by id then alternate link", () => {
   assert.equal(parsed.items[0].excerpt, "The age of agents.");
   const list = Model.recentList(parsed.items, 20);
   assert.equal(list[0].title, "Endless execution");
+});
+
+test("RSS 2.0 prefers content:encoded over description and decodes numeric/typography entities", () => {
+  const xml = `<?xml version="1.0"?><rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/"><channel><title>Tech &amp; Notes &#8212; Blog</title>
+    <item>
+      <guid>ce-1</guid>
+      <link>https://example.com/ce-1</link>
+      <title>It&#8217;s a &#x201C;quoted&#x201D; &mdash; test&hellip;</title>
+      <description>Short summary</description>
+      <content:encoded><![CDATA[<p>Full body&nbsp;with &rsquo;content:encoded&lsquo;.</p>]]></content:encoded>
+    </item>
+  </channel></rss>`;
+  const parsed = Model.parseRss20(xml);
+  assert.equal(parsed.ok, true);
+  assert.equal(parsed.feedName, "Tech & Notes \u2014 Blog");
+  assert.equal(parsed.items[0].title, "It\u2019s a \u201Cquoted\u201D \u2014 test\u2026");
+  assert.equal(parsed.items[0].excerpt, "Full body with \u2019content:encoded\u2018.");
+});
+
+test("extractReadableText preserves paragraph breaks between block elements", () => {
+  const html = `<html><body><article><h1>Heading</h1><p>First paragraph has plenty of words so the readability candidate passes the minimum length threshold easily.</p><p>Second paragraph continues the thought clearly.</p></article></body></html>`;
+  const text = Model.extractReadableText(html);
+  assert.match(text, /Heading\n\nFirst paragraph/);
+  assert.match(text, /threshold easily\.\n\nSecond paragraph/);
 });

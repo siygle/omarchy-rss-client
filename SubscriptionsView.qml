@@ -1,15 +1,19 @@
 import QtQuick
+import QtQuick.Layouts
 import qs.Commons
+import qs.Commons as Commons
 import qs.Ui
-import "Model.js" as Model
+import "lib/model.mjs" as Model
 
 Item {
   id: root
 
-  property var hostWidget: null
-  property var subscriptions: []
-  property color contentForeground: Color.foreground
+  property var store: null
+  property color contentForeground: Commons.Color.foreground
   property string contentFontFamily: Style.font.family
+  property var uiFont: store ? store.uiFont : Model.uiFontMetrics(Style.font.body)
+
+  readonly property var subscriptions: store ? store.subscriptions : []
 
   property string filterQuery: ""
   property bool showAddComposer: false
@@ -22,7 +26,10 @@ Item {
   property bool isCustomCategoryMode: false
   property bool categoryDropdownOpen: false
   property string customCategoryText: ""
-  readonly property int addComposerHeight: Style.space(110)
+  property real dropdownX: 0
+  property real dropdownY: 0
+  readonly property int inputRowHeight: Math.max(Style.space(28), root.uiFont.body + Style.space(16))
+  readonly property int addComposerHeight: root.inputRowHeight * 2 + Style.space(24)
 
   property string statusMessage: ""
   property bool statusIsError: false
@@ -32,19 +39,19 @@ Item {
       root.statusMessage = ""
       root.statusIsError = false
       root.showAddComposer = false
-      root.draftUrl = ""
-      root.draftTitle = ""
-      root.draftCategory = ""
-      root.editingUrl = ""
-      root.selectedCategory = ""
-      root.isCustomCategoryMode = false
-      root.categoryDropdownOpen = false
-      root.customCategoryText = ""
+      root.resetComposer()
+    }
+  }
+
+  onCategoryDropdownOpenChanged: {
+    if (root.categoryDropdownOpen) {
+      var pt = categorySelector.mapToItem(root, 0, categorySelector.height + Style.space(4))
+      root.dropdownX = pt.x
+      root.dropdownY = pt.y
     }
   }
 
   signal backRequested()
-  signal subscriptionsUpdated(var nextSubs)
 
   readonly property var filteredSubs: {
     var list = root.subscriptions || []
@@ -57,6 +64,19 @@ Item {
       if (hay.indexOf(q) !== -1) out.push(s)
     }
     return out
+  }
+
+  function handleEscape() {
+    if (root.categoryDropdownOpen) {
+      root.categoryDropdownOpen = false
+      return true
+    }
+    if (root.showAddComposer) {
+      root.resetComposer()
+      root.showAddComposer = false
+      return true
+    }
+    return false
   }
 
   function resetComposer() {
@@ -108,10 +128,7 @@ Item {
     root.resetComposer()
     root.showAddComposer = false
 
-    if (root.hostWidget && typeof root.hostWidget.updateSubscriptions === "function") {
-      root.hostWidget.updateSubscriptions(res.subscriptions)
-    }
-    root.subscriptionsUpdated(res.subscriptions)
+    if (root.store) root.store.updateSubscriptions(res.subscriptions)
   }
 
   function removeSub(sub) {
@@ -119,82 +136,58 @@ Item {
     if (res.ok) {
       root.statusMessage = "Removed " + (sub.title || sub.url)
       root.statusIsError = false
-      if (root.hostWidget && typeof root.hostWidget.updateSubscriptions === "function") {
-        root.hostWidget.updateSubscriptions(res.subscriptions)
-      }
-      root.subscriptionsUpdated(res.subscriptions)
+      if (root.store) root.store.updateSubscriptions(res.subscriptions)
     }
   }
 
-  Column {
+  ColumnLayout {
     anchors.fill: parent
     spacing: Style.space(8)
 
     // 1. Header Bar
-    Item {
-      width: parent.width
-      height: Style.space(32)
+    RowLayout {
+      Layout.fillWidth: true
+      Layout.preferredHeight: Style.space(32)
+      spacing: Style.space(8)
 
-      Row {
-        anchors.left: parent.left
-        anchors.verticalCenter: parent.verticalCenter
-        spacing: Style.space(8)
-
-        // Back Button
-        Rectangle {
-          width: Style.space(28)
-          height: Style.space(28)
-          radius: Style.space(4)
-          color: backHover.containsMouse ? Qt.rgba(root.contentForeground.r, root.contentForeground.g, root.contentForeground.b, 0.08) : "transparent"
-
-          Text {
-            anchors.centerIn: parent
-            text: "󰁍"
-            font.family: root.contentFontFamily
-            font.pixelSize: Style.font.subtitle
-            color: root.contentForeground
-          }
-
-          MouseArea {
-            id: backHover
-            anchors.fill: parent
-            hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
-            onClicked: root.backRequested()
-          }
-        }
-
-        Text {
-          anchors.verticalCenter: parent.verticalCenter
-          text: "Subscriptions"
-          font.family: root.contentFontFamily
-          font.pixelSize: Style.font.subtitle
-          font.bold: true
-          color: root.contentForeground
-        }
-
-        Text {
-          anchors.verticalCenter: parent.verticalCenter
-          text: "(" + (root.subscriptions || []).length + ")"
-          textFormat: Text.PlainText
-          font.family: root.contentFontFamily
-          font.pixelSize: Style.font.caption
-          color: Qt.rgba(root.contentForeground.r, root.contentForeground.g, root.contentForeground.b, 0.45)
-        }
+      IconButton {
+        width: Style.space(28)
+        height: Style.space(28)
+        icon: "󰁍"
+        iconSize: root.uiFont.subtitle
+        fontFamily: root.contentFontFamily
+        foreground: root.contentForeground
+        tip: "Back (Esc)"
+        onClicked: root.backRequested()
       }
 
-      // Add Button
+      Text {
+        text: "Subscriptions"
+        textFormat: Text.PlainText
+        font.family: root.contentFontFamily
+        font.pixelSize: root.uiFont.subtitle
+        font.bold: true
+        color: root.contentForeground
+      }
+
+      Text {
+        Layout.fillWidth: true
+        text: "(" + (root.subscriptions || []).length + ")"
+        textFormat: Text.PlainText
+        font.family: root.contentFontFamily
+        font.pixelSize: root.uiFont.caption
+        color: Qt.rgba(root.contentForeground.r, root.contentForeground.g, root.contentForeground.b, 0.45)
+      }
+
       Rectangle {
         id: addBtn
-        anchors.right: parent.right
-        anchors.verticalCenter: parent.verticalCenter
-        height: Style.space(26)
-        width: addText.implicitWidth + Style.space(16)
+        Layout.preferredHeight: Math.max(Style.space(26), root.uiFont.caption + Style.space(14))
+        Layout.preferredWidth: addText.implicitWidth + Style.space(28)
         radius: Style.space(4)
         color: root.showAddComposer
-          ? Qt.rgba(Color.accent.r, Color.accent.g, Color.accent.b, 0.2)
+          ? Qt.rgba(Commons.Color.accent.r, Commons.Color.accent.g, Commons.Color.accent.b, 0.2)
           : (addHover.containsMouse ? Qt.rgba(root.contentForeground.r, root.contentForeground.g, root.contentForeground.b, 0.08) : Qt.rgba(root.contentForeground.r, root.contentForeground.g, root.contentForeground.b, 0.04))
-        border.color: root.showAddComposer ? Color.accent : Qt.rgba(root.contentForeground.r, root.contentForeground.g, root.contentForeground.b, 0.1)
+        border.color: root.showAddComposer ? Commons.Color.accent : Qt.rgba(root.contentForeground.r, root.contentForeground.g, root.contentForeground.b, 0.1)
         border.width: 1
 
         Row {
@@ -204,19 +197,21 @@ Item {
           Text {
             anchors.verticalCenter: parent.verticalCenter
             text: root.showAddComposer ? "󰅖" : "󰐕"
+            textFormat: Text.PlainText
             font.family: root.contentFontFamily
-            font.pixelSize: Style.font.caption
-            color: root.showAddComposer ? Color.accent : root.contentForeground
+            font.pixelSize: root.uiFont.caption
+            color: root.showAddComposer ? Commons.Color.accent : root.contentForeground
           }
 
           Text {
             id: addText
             anchors.verticalCenter: parent.verticalCenter
             text: root.showAddComposer ? "Cancel" : "Add feed"
+            textFormat: Text.PlainText
             font.family: root.contentFontFamily
-            font.pixelSize: Style.font.caption
+            font.pixelSize: root.uiFont.caption
             font.bold: true
-            color: root.showAddComposer ? Color.accent : root.contentForeground
+            color: root.showAddComposer ? Commons.Color.accent : root.contentForeground
           }
         }
 
@@ -240,60 +235,66 @@ Item {
     // Status / Feedback Banner
     Rectangle {
       visible: Boolean(root.statusMessage)
-      width: parent.width
-      height: Style.space(24)
+      Layout.fillWidth: true
+      Layout.preferredHeight: Style.space(24)
       radius: Style.space(4)
-      color: root.statusIsError ? Qt.rgba(1.0, 0.2, 0.2, 0.12) : Qt.rgba(Color.accent.r, Color.accent.g, Color.accent.b, 0.12)
-      border.color: root.statusIsError ? Qt.rgba(1.0, 0.2, 0.2, 0.35) : Qt.rgba(Color.accent.r, Color.accent.g, Color.accent.b, 0.35)
+      color: root.statusIsError
+        ? Qt.rgba(Commons.Color.urgent.r, Commons.Color.urgent.g, Commons.Color.urgent.b, 0.14)
+        : Qt.rgba(Commons.Color.accent.r, Commons.Color.accent.g, Commons.Color.accent.b, 0.12)
+      border.color: root.statusIsError
+        ? Qt.rgba(Commons.Color.urgent.r, Commons.Color.urgent.g, Commons.Color.urgent.b, 0.35)
+        : Qt.rgba(Commons.Color.accent.r, Commons.Color.accent.g, Commons.Color.accent.b, 0.35)
       border.width: 1
 
-      Row {
-        anchors.centerIn: parent
+      RowLayout {
+        anchors.fill: parent
+        anchors.leftMargin: Style.space(8)
+        anchors.rightMargin: Style.space(8)
         spacing: Style.space(6)
 
         Text {
-          anchors.verticalCenter: parent.verticalCenter
           text: root.statusIsError ? "󰅚" : "󰄬"
+          textFormat: Text.PlainText
           font.family: root.contentFontFamily
-          font.pixelSize: Style.font.caption
-          color: root.statusIsError ? "#ff6b6b" : Color.accent
+          font.pixelSize: root.uiFont.caption
+          color: root.statusIsError ? Commons.Color.urgent : Commons.Color.accent
         }
 
         Text {
-          anchors.verticalCenter: parent.verticalCenter
+          Layout.fillWidth: true
           text: root.statusMessage
+          elide: Text.ElideRight
           textFormat: Text.PlainText
           font.family: root.contentFontFamily
-          font.pixelSize: Style.font.caption
+          font.pixelSize: root.uiFont.caption
           font.bold: true
-          color: root.statusIsError ? "#ff6b6b" : Color.accent
+          color: root.statusIsError ? Commons.Color.urgent : Commons.Color.accent
         }
       }
     }
 
-    // 2. Add Composer (when toggled)
+    // 2. Add/Edit Composer
     Rectangle {
       visible: root.showAddComposer
-      width: parent.width
-      height: root.addComposerHeight
+      Layout.fillWidth: true
+      Layout.preferredHeight: root.addComposerHeight
       radius: Style.space(6)
       color: Qt.rgba(root.contentForeground.r, root.contentForeground.g, root.contentForeground.b, 0.03)
-      border.color: Qt.rgba(Color.accent.r, Color.accent.g, Color.accent.b, 0.3)
+      border.color: Qt.rgba(Commons.Color.accent.r, Commons.Color.accent.g, Commons.Color.accent.b, 0.3)
       border.width: 1
       z: 50
 
-      Column {
+      ColumnLayout {
         anchors.fill: parent
         anchors.margins: Style.space(8)
         spacing: Style.space(6)
 
-        // URL input
         Rectangle {
-          width: parent.width
-          height: Style.space(28)
+          Layout.fillWidth: true
+          Layout.preferredHeight: root.inputRowHeight
           radius: Style.space(4)
           color: Qt.rgba(root.contentForeground.r, root.contentForeground.g, root.contentForeground.b, 0.05)
-          border.color: urlInput.activeFocus ? Color.accent : Qt.rgba(root.contentForeground.r, root.contentForeground.g, root.contentForeground.b, 0.1)
+          border.color: urlInput.activeFocus ? Commons.Color.accent : Qt.rgba(root.contentForeground.r, root.contentForeground.g, root.contentForeground.b, 0.1)
           border.width: 1
 
           SafeTextInput {
@@ -303,7 +304,7 @@ Item {
             anchors.margins: Style.space(4)
             text: root.draftUrl
             font.family: root.contentFontFamily
-            font.pixelSize: Style.font.body
+            font.pixelSize: root.uiFont.body
             color: root.contentForeground
             onTextChanged: {
               root.draftUrl = text
@@ -317,24 +318,23 @@ Item {
               text: "Feed URL (https://...)"
               textFormat: Text.PlainText
               font.family: root.contentFontFamily
-              font.pixelSize: Style.font.body
+              font.pixelSize: root.uiFont.body
               color: Qt.rgba(root.contentForeground.r, root.contentForeground.g, root.contentForeground.b, 0.3)
               visible: !urlInput.text && !urlInput.activeFocus
             }
           }
         }
 
-        // Title, Category selector, and Save button
-        Row {
-          width: parent.width
+        RowLayout {
+          Layout.fillWidth: true
           spacing: Style.space(6)
 
           Rectangle {
-            width: (parent.width - Style.space(80) - Style.space(12)) / 2
-            height: Style.space(28)
+            Layout.fillWidth: true
+            Layout.preferredHeight: root.inputRowHeight
             radius: Style.space(4)
             color: Qt.rgba(root.contentForeground.r, root.contentForeground.g, root.contentForeground.b, 0.05)
-            border.color: titleInput.activeFocus ? Color.accent : Qt.rgba(root.contentForeground.r, root.contentForeground.g, root.contentForeground.b, 0.1)
+            border.color: titleInput.activeFocus ? Commons.Color.accent : Qt.rgba(root.contentForeground.r, root.contentForeground.g, root.contentForeground.b, 0.1)
             border.width: 1
 
             SafeTextInput {
@@ -344,7 +344,7 @@ Item {
               anchors.margins: Style.space(4)
               text: root.draftTitle
               font.family: root.contentFontFamily
-              font.pixelSize: Style.font.body
+              font.pixelSize: root.uiFont.body
               color: root.contentForeground
               onTextChanged: root.draftTitle = text
               onAccepted: root.saveFeed()
@@ -355,30 +355,28 @@ Item {
                 text: "Title (optional)"
                 textFormat: Text.PlainText
                 font.family: root.contentFontFamily
-                font.pixelSize: Style.font.body
+                font.pixelSize: root.uiFont.body
                 color: Qt.rgba(root.contentForeground.r, root.contentForeground.g, root.contentForeground.b, 0.3)
                 visible: !titleInput.text && !titleInput.activeFocus
               }
             }
           }
 
-          // Category Selector or Custom Input
           Item {
             id: categorySelector
-            width: (parent.width - Style.space(80) - Style.space(12)) / 2
-            height: Style.space(28)
+            Layout.fillWidth: true
+            Layout.preferredHeight: root.inputRowHeight
             z: 30
 
-            // Custom category input mode
             Rectangle {
               visible: root.isCustomCategoryMode
               anchors.fill: parent
               radius: Style.space(4)
               color: Qt.rgba(root.contentForeground.r, root.contentForeground.g, root.contentForeground.b, 0.05)
-              border.color: customCatInput.activeFocus ? Color.accent : Qt.rgba(root.contentForeground.r, root.contentForeground.g, root.contentForeground.b, 0.1)
+              border.color: customCatInput.activeFocus ? Commons.Color.accent : Qt.rgba(root.contentForeground.r, root.contentForeground.g, root.contentForeground.b, 0.1)
               border.width: 1
 
-              Row {
+              RowLayout {
                 anchors.fill: parent
                 anchors.leftMargin: Style.space(6)
                 anchors.rightMargin: Style.space(4)
@@ -386,12 +384,13 @@ Item {
 
                 SafeTextInput {
                   id: customCatInput
+                  Layout.fillWidth: true
+                  Layout.fillHeight: true
                   maximumLength: 128
-                  width: parent.width - Style.space(20)
-                  anchors.verticalCenter: parent.verticalCenter
+                  verticalAlignment: Text.AlignVCenter
                   text: root.customCategoryText
                   font.family: root.contentFontFamily
-                  font.pixelSize: Style.font.caption
+                  font.pixelSize: root.uiFont.caption
                   color: root.contentForeground
                   onTextChanged: root.customCategoryText = text
                   onAccepted: root.saveFeed()
@@ -399,79 +398,66 @@ Item {
 
                   Text {
                     anchors.fill: parent
+                    verticalAlignment: Text.AlignVCenter
                     text: "New category..."
                     textFormat: Text.PlainText
                     font.family: root.contentFontFamily
-                    font.pixelSize: Style.font.caption
+                    font.pixelSize: root.uiFont.caption
                     color: Qt.rgba(root.contentForeground.r, root.contentForeground.g, root.contentForeground.b, 0.35)
                     visible: !customCatInput.text && !customCatInput.activeFocus
                   }
                 }
 
-                Rectangle {
+                IconButton {
                   width: Style.space(18)
                   height: Style.space(18)
                   radius: Style.space(3)
-                  anchors.verticalCenter: parent.verticalCenter
-                  color: cancelCustomHover.containsMouse ? Qt.rgba(root.contentForeground.r, root.contentForeground.g, root.contentForeground.b, 0.15) : "transparent"
-
-                  Text {
-                    anchors.centerIn: parent
-                    text: "󰅖"
-                    font.family: root.contentFontFamily
-                    font.pixelSize: Style.font.caption
-                    color: Qt.rgba(root.contentForeground.r, root.contentForeground.g, root.contentForeground.b, 0.6)
-                  }
-
-                  MouseArea {
-                    id: cancelCustomHover
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: {
-                      root.isCustomCategoryMode = false
-                      root.customCategoryText = ""
-                    }
+                  icon: "󰅖"
+                  iconSize: root.uiFont.caption
+                  fontFamily: root.contentFontFamily
+                  foreground: root.contentForeground
+                  iconColor: Qt.rgba(root.contentForeground.r, root.contentForeground.g, root.contentForeground.b, 0.6)
+                  hoverColor: Qt.rgba(root.contentForeground.r, root.contentForeground.g, root.contentForeground.b, 0.15)
+                  onClicked: {
+                    root.isCustomCategoryMode = false
+                    root.customCategoryText = ""
                   }
                 }
               }
             }
 
-            // Dropdown Selector Button
             Rectangle {
               visible: !root.isCustomCategoryMode
-              anchors.top: parent.top
-              anchors.left: parent.left
-              anchors.right: parent.right
-              height: Style.space(28)
+              anchors.fill: parent
               radius: Style.space(4)
-              color: catBtnHover.containsMouse ? Qt.rgba(root.contentForeground.r, root.contentForeground.g, root.contentForeground.b, 0.08) : Qt.rgba(root.contentForeground.r, root.contentForeground.g, root.contentForeground.b, 0.05)
-              border.color: root.categoryDropdownOpen ? Color.accent : Qt.rgba(root.contentForeground.r, root.contentForeground.g, root.contentForeground.b, 0.1)
+              color: catBtnHover.containsMouse
+                ? Qt.rgba(root.contentForeground.r, root.contentForeground.g, root.contentForeground.b, 0.08)
+                : Qt.rgba(root.contentForeground.r, root.contentForeground.g, root.contentForeground.b, 0.05)
+              border.color: root.categoryDropdownOpen ? Commons.Color.accent : Qt.rgba(root.contentForeground.r, root.contentForeground.g, root.contentForeground.b, 0.1)
               border.width: 1
 
-              Row {
+              RowLayout {
                 anchors.fill: parent
                 anchors.leftMargin: Style.space(6)
                 anchors.rightMargin: Style.space(6)
                 spacing: Style.space(4)
 
                 Text {
-                  width: parent.width - Style.space(18)
-                  anchors.verticalCenter: parent.verticalCenter
+                  Layout.fillWidth: true
                   text: root.selectedCategory ? root.selectedCategory : "Category: None"
                   elide: Text.ElideRight
                   textFormat: Text.PlainText
                   font.family: root.contentFontFamily
-                  font.pixelSize: Style.font.caption
+                  font.pixelSize: root.uiFont.caption
                   font.bold: Boolean(root.selectedCategory)
-                  color: root.selectedCategory ? Color.accent : Qt.rgba(root.contentForeground.r, root.contentForeground.g, root.contentForeground.b, 0.65)
+                  color: root.selectedCategory ? Commons.Color.accent : Qt.rgba(root.contentForeground.r, root.contentForeground.g, root.contentForeground.b, 0.65)
                 }
 
                 Text {
-                  anchors.verticalCenter: parent.verticalCenter
                   text: root.categoryDropdownOpen ? "󰅃" : "󰅀"
+                  textFormat: Text.PlainText
                   font.family: root.contentFontFamily
-                  font.pixelSize: Style.font.caption
+                  font.pixelSize: root.uiFont.caption
                   color: Qt.rgba(root.contentForeground.r, root.contentForeground.g, root.contentForeground.b, 0.5)
                 }
               }
@@ -484,24 +470,24 @@ Item {
                 onClicked: root.categoryDropdownOpen = !root.categoryDropdownOpen
               }
             }
-
           }
 
           Rectangle {
-            width: Style.space(80)
-            height: Style.space(28)
+            Layout.preferredWidth: Style.space(80)
+            Layout.preferredHeight: root.inputRowHeight
             radius: Style.space(4)
             readonly property bool canSave: Boolean(String(root.draftUrl || "").trim())
-            color: canSave ? Color.accent : Qt.rgba(root.contentForeground.r, root.contentForeground.g, root.contentForeground.b, 0.1)
+            color: canSave ? Commons.Color.accent : Qt.rgba(root.contentForeground.r, root.contentForeground.g, root.contentForeground.b, 0.1)
             opacity: canSave ? 1.0 : 0.4
 
             Text {
               anchors.centerIn: parent
               text: root.isEditing ? "Update" : "Save"
+              textFormat: Text.PlainText
               font.family: root.contentFontFamily
-              font.pixelSize: Style.font.body
+              font.pixelSize: root.uiFont.body
               font.bold: true
-              color: Color.background
+              color: Commons.Color.background
             }
 
             MouseArea {
@@ -516,10 +502,11 @@ Item {
 
     // 3. Search Bar
     SearchField {
-      width: parent.width
+      Layout.fillWidth: true
       placeholderText: "Search subscriptions..."
       contentForeground: root.contentForeground
       contentFontFamily: root.contentFontFamily
+      uiFont: root.uiFont
       onTextChanged: root.filterQuery = text
       onCleared: root.filterQuery = ""
     }
@@ -527,8 +514,8 @@ Item {
     // 4. Subscriptions List
     ListView {
       id: subListView
-      width: parent.width
-      height: parent.height - Style.space(32) - (root.showAddComposer ? root.addComposerHeight + Style.space(8) : 0) - Style.space(36) - Style.space(8)
+      Layout.fillWidth: true
+      Layout.fillHeight: true
       model: root.filteredSubs
       spacing: Style.space(4)
       clip: true
@@ -536,7 +523,7 @@ Item {
       delegate: Rectangle {
         id: subRow
         width: subListView.width
-        height: Style.space(46)
+        height: Math.max(Style.space(46), root.uiFont.body + root.uiFont.caption + Style.space(22))
         radius: Style.space(4)
         color: rowHover.containsMouse
           ? Qt.rgba(root.contentForeground.r, root.contentForeground.g, root.contentForeground.b, 0.05)
@@ -551,17 +538,15 @@ Item {
           acceptedButtons: Qt.NoButton
         }
 
-        Row {
+        RowLayout {
           anchors.fill: parent
           anchors.leftMargin: Style.space(8)
           anchors.rightMargin: Style.space(8)
           spacing: Style.space(8)
 
-          // Feed details (Title, Domain)
           Column {
-            width: parent.width - (catBadge.visible ? catBadge.width + Style.space(8) : 0) - Style.space(60)
-            anchors.verticalCenter: parent.verticalCenter
-            spacing: Style.space(1)
+            Layout.fillWidth: true
+            spacing: 1
 
             Text {
               width: parent.width
@@ -569,7 +554,7 @@ Item {
               elide: Text.ElideRight
               textFormat: Text.PlainText
               font.family: root.contentFontFamily
-              font.pixelSize: Style.font.body
+              font.pixelSize: root.uiFont.body
               font.bold: true
               color: modelData.enabled !== false ? root.contentForeground : Qt.rgba(root.contentForeground.r, root.contentForeground.g, root.contentForeground.b, 0.4)
             }
@@ -580,21 +565,19 @@ Item {
               elide: Text.ElideRight
               textFormat: Text.PlainText
               font.family: root.contentFontFamily
-              font.pixelSize: Style.font.caption
+              font.pixelSize: root.uiFont.caption
               color: Qt.rgba(root.contentForeground.r, root.contentForeground.g, root.contentForeground.b, 0.4)
             }
           }
 
-          // Category Badge Pill
           Rectangle {
             id: catBadge
             visible: Boolean(modelData.category)
-            height: Style.space(20)
-            width: catBadgeText.implicitWidth + Style.space(10)
-            radius: Style.space(10)
-            anchors.verticalCenter: parent.verticalCenter
-            color: Qt.rgba(Color.accent.r, Color.accent.g, Color.accent.b, 0.12)
-            border.color: Qt.rgba(Color.accent.r, Color.accent.g, Color.accent.b, 0.25)
+            Layout.preferredHeight: Math.max(Style.space(20), catBadgeText.implicitHeight + Style.space(6))
+            Layout.preferredWidth: catBadgeText.implicitWidth + Style.space(10)
+            radius: Layout.preferredHeight / 2
+            color: Qt.rgba(Commons.Color.accent.r, Commons.Color.accent.g, Commons.Color.accent.b, 0.12)
+            border.color: Qt.rgba(Commons.Color.accent.r, Commons.Color.accent.g, Commons.Color.accent.b, 0.25)
             border.width: 1
 
             Text {
@@ -603,68 +586,43 @@ Item {
               text: modelData.category || ""
               textFormat: Text.PlainText
               font.family: root.contentFontFamily
-              font.pixelSize: Style.font.caption
+              font.pixelSize: root.uiFont.caption
               font.bold: true
-              color: Color.accent
+              color: Commons.Color.accent
             }
           }
 
-          // Edit button
-          Rectangle {
+          IconButton {
             width: Style.space(26)
             height: Style.space(26)
-            radius: Style.space(4)
-            anchors.verticalCenter: parent.verticalCenter
-            color: editHover.containsMouse ? Qt.rgba(Color.accent.r, Color.accent.g, Color.accent.b, 0.15) : "transparent"
-
-            Text {
-              anchors.centerIn: parent
-              text: "󰏫"
-              font.family: root.contentFontFamily
-              font.pixelSize: Style.font.body
-              color: editHover.containsMouse ? Color.accent : Qt.rgba(root.contentForeground.r, root.contentForeground.g, root.contentForeground.b, 0.45)
-            }
-
-            MouseArea {
-              id: editHover
-              anchors.fill: parent
-              hoverEnabled: true
-              cursorShape: Qt.PointingHandCursor
-              onClicked: root.startEditFeed(modelData)
-            }
+            icon: "󰏫"
+            iconSize: root.uiFont.body
+            fontFamily: root.contentFontFamily
+            foreground: root.contentForeground
+            iconColor: hovered ? Commons.Color.accent : Qt.rgba(root.contentForeground.r, root.contentForeground.g, root.contentForeground.b, 0.45)
+            hoverColor: Qt.rgba(Commons.Color.accent.r, Commons.Color.accent.g, Commons.Color.accent.b, 0.15)
+            tip: "Edit feed"
+            onClicked: root.startEditFeed(modelData)
           }
 
-          // Delete button
-          Rectangle {
+          IconButton {
             width: Style.space(26)
             height: Style.space(26)
-            radius: Style.space(4)
-            anchors.verticalCenter: parent.verticalCenter
-            color: delHover.containsMouse ? Qt.rgba(Color.negative.r, Color.negative.g, Color.negative.b, 0.15) : "transparent"
-
-            Text {
-              anchors.centerIn: parent
-              text: "󰆴"
-              font.family: root.contentFontFamily
-              font.pixelSize: Style.font.body
-              color: delHover.containsMouse ? Color.negative : Qt.rgba(root.contentForeground.r, root.contentForeground.g, root.contentForeground.b, 0.35)
-            }
-
-            MouseArea {
-              id: delHover
-              anchors.fill: parent
-              hoverEnabled: true
-              cursorShape: Qt.PointingHandCursor
-              onClicked: root.removeSub(modelData)
-            }
+            icon: "󰆴"
+            iconSize: root.uiFont.body
+            fontFamily: root.contentFontFamily
+            foreground: root.contentForeground
+            iconColor: hovered ? Commons.Color.urgent : Qt.rgba(root.contentForeground.r, root.contentForeground.g, root.contentForeground.b, 0.35)
+            hoverColor: Qt.rgba(Commons.Color.urgent.r, Commons.Color.urgent.g, Commons.Color.urgent.b, 0.15)
+            tip: "Remove feed"
+            onClicked: root.removeSub(modelData)
           }
         }
       }
     }
   }
 
-  // Root-level dropdown overlay. This avoids changing the Column/Row layout
-  // while keeping the popup in an item whose bounds cover the click target.
+  // Root-level dropdown overlay so clicks outside close the menu cleanly.
   Item {
     id: dropdownOverlay
     anchors.fill: parent
@@ -678,16 +636,12 @@ Item {
     }
 
     Rectangle {
-      // mapToItem() is unreliable here because this overlay is a sibling of
-      // the form content in Quickshell's panel tree. Compute the same visual
-      // position from the add-composer row geometry instead: left margin +
-      // title field width + row spacing.
-      x: Style.space(8) + ((dropdownOverlay.width - Style.space(16) - Style.space(80) - Style.space(12)) / 2) + Style.space(6)
-      y: Style.space(32) + (root.statusMessage ? Style.space(32) : 0) + Style.space(8) + Style.space(8) + Style.space(28) + Style.space(6) + Style.space(32)
-      width: categorySelector.width
+      x: Math.max(0, Math.min(root.width - width, root.dropdownX))
+      y: Math.max(0, Math.min(root.height - height, root.dropdownY))
+      width: Math.max(Style.space(120), categorySelector.width)
       height: Math.min(Style.space(200), overlayCatMenuColumn.implicitHeight + Style.space(8))
       radius: Style.space(4)
-      color: Color.background
+      color: Commons.Color.background
       border.color: Qt.rgba(root.contentForeground.r, root.contentForeground.g, root.contentForeground.b, 0.2)
       border.width: 1
       clip: true
@@ -705,19 +659,22 @@ Item {
 
           Rectangle {
             width: parent.width
-            height: Style.space(24)
+            height: Math.max(Style.space(24), root.uiFont.caption + Style.space(12))
             radius: Style.space(3)
-            color: overlayNoCatHover.containsMouse ? Qt.rgba(root.contentForeground.r, root.contentForeground.g, root.contentForeground.b, 0.08) : (!root.selectedCategory ? Qt.rgba(Color.accent.r, Color.accent.g, Color.accent.b, 0.12) : "transparent")
+            color: overlayNoCatHover.containsMouse
+              ? Qt.rgba(root.contentForeground.r, root.contentForeground.g, root.contentForeground.b, 0.08)
+              : (!root.selectedCategory ? Qt.rgba(Commons.Color.accent.r, Commons.Color.accent.g, Commons.Color.accent.b, 0.12) : "transparent")
 
             Text {
               anchors.left: parent.left
               anchors.leftMargin: Style.space(6)
               anchors.verticalCenter: parent.verticalCenter
               text: "No category"
+              textFormat: Text.PlainText
               font.family: root.contentFontFamily
-              font.pixelSize: Style.font.caption
+              font.pixelSize: root.uiFont.caption
               font.bold: !root.selectedCategory
-              color: !root.selectedCategory ? Color.accent : Qt.rgba(root.contentForeground.r, root.contentForeground.g, root.contentForeground.b, 0.7)
+              color: !root.selectedCategory ? Commons.Color.accent : Qt.rgba(root.contentForeground.r, root.contentForeground.g, root.contentForeground.b, 0.7)
             }
 
             MouseArea {
@@ -736,10 +693,12 @@ Item {
             model: Model.getAvailableCategories(root.subscriptions)
             delegate: Rectangle {
               width: overlayCatMenuColumn.width
-              height: Style.space(24)
+              height: Math.max(Style.space(24), root.uiFont.caption + Style.space(12))
               radius: Style.space(3)
               readonly property bool isSelected: root.selectedCategory === modelData.display || root.selectedCategory === modelData.name
-              color: overlayCatItemHover.containsMouse ? Qt.rgba(root.contentForeground.r, root.contentForeground.g, root.contentForeground.b, 0.08) : (isSelected ? Qt.rgba(Color.accent.r, Color.accent.g, Color.accent.b, 0.12) : "transparent")
+              color: overlayCatItemHover.containsMouse
+                ? Qt.rgba(root.contentForeground.r, root.contentForeground.g, root.contentForeground.b, 0.08)
+                : (isSelected ? Qt.rgba(Commons.Color.accent.r, Commons.Color.accent.g, Commons.Color.accent.b, 0.12) : "transparent")
 
               Text {
                 anchors.left: parent.left
@@ -751,9 +710,9 @@ Item {
                 elide: Text.ElideRight
                 textFormat: Text.PlainText
                 font.family: root.contentFontFamily
-                font.pixelSize: Style.font.caption
+                font.pixelSize: root.uiFont.caption
                 font.bold: isSelected
-                color: isSelected ? Color.accent : root.contentForeground
+                color: isSelected ? Commons.Color.accent : root.contentForeground
               }
 
               MouseArea {
@@ -777,19 +736,22 @@ Item {
 
           Rectangle {
             width: parent.width
-            height: Style.space(24)
+            height: Math.max(Style.space(24), root.uiFont.caption + Style.space(12))
             radius: Style.space(3)
-            color: overlayNewCatBtnHover.containsMouse ? Qt.rgba(Color.accent.r, Color.accent.g, Color.accent.b, 0.15) : "transparent"
+            color: overlayNewCatBtnHover.containsMouse
+              ? Qt.rgba(Commons.Color.accent.r, Commons.Color.accent.g, Commons.Color.accent.b, 0.15)
+              : "transparent"
 
             Text {
               anchors.left: parent.left
               anchors.leftMargin: Style.space(6)
               anchors.verticalCenter: parent.verticalCenter
               text: "+ Create new category"
+              textFormat: Text.PlainText
               font.family: root.contentFontFamily
-              font.pixelSize: Style.font.caption
+              font.pixelSize: root.uiFont.caption
               font.bold: true
-              color: Color.accent
+              color: Commons.Color.accent
             }
 
             MouseArea {
@@ -798,9 +760,10 @@ Item {
               hoverEnabled: true
               cursorShape: Qt.PointingHandCursor
               onClicked: {
-                root.isCustomCategoryMode = true
                 root.categoryDropdownOpen = false
+                root.isCustomCategoryMode = true
                 root.customCategoryText = ""
+                customCatInput.forceActiveFocus()
               }
             }
           }

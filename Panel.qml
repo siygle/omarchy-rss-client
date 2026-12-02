@@ -1,9 +1,8 @@
 import QtQuick
 import Quickshell
-import Quickshell.Io
 import qs.Commons
+import qs.Commons as Commons
 import qs.Ui
-import "Model.js" as Model
 
 Panel {
   id: root
@@ -13,91 +12,33 @@ Panel {
 
   property var anchorItem: null
   property var hostWidget: null
-  property string emptyCopy: "Add feed URLs in Settings."
-  property var items: []
-  property var subscriptions: []
-  property var feedUrls: []
-  property var categories: []
-  property var feedCategoryMap: ({})
-  property var readSet: []
-  property int pollIntervalMinutes: 15
-  property int maxItemsPerFeed: 10
-  property int itemsPerPage: 10
-  property int retentionDays: 30
-  property bool unreadOnlyDefault: false
-  property int readerFontSize: 16
-  property real readerLineHeight: 1.3
-  property var articleContentMap: ({})
-  property string articleFetchIdentity: ""
-  property string articleFetchStatus: ""
-  property string barSection: "right"
-  property var lastImportResult: null
-  property string shareStatus: ""
-  property bool isFetching: hostWidget ? hostWidget.isFetching === true : false
-  property int totalFeeds: hostWidget ? hostWidget.totalFeeds : 0
-  property int completedFeeds: hostWidget ? hostWidget.completedFeeds : 0
-  property int failedFeeds: hostWidget ? hostWidget.failedFeeds : 0
+  property var store: null
 
-  // Views: "reader" | "settings" | "subscriptions"
+  // Views: "reader" | "settings" | "subscriptions" | "summary"
   property string currentView: "reader"
   property string subscriptionsReturnView: "settings"
+  property string settingsReturnView: "reader"
 
   readonly property var barIdentity: hostWidget || root
-  readonly property color contentForeground: bar ? bar.foreground : Color.foreground
+  readonly property color contentForeground: bar ? bar.foreground : Commons.Color.foreground
   readonly property string contentFontFamily: bar ? bar.fontFamily : Style.font.family
 
   onOpenedChanged: {
-    if (!root.opened) {
-      root.shareStatus = ""
-      root.lastImportResult = null
-      if (root.hostWidget && typeof root.hostWidget.clearImportMessage === "function") {
-        root.hostWidget.clearImportMessage()
-      }
+    if (!root.opened && root.store) {
+      root.store.clearImportMessage()
     }
   }
 
   function open() {
     root.currentView = "reader"
     root.subscriptionsReturnView = "settings"
-    root.shareStatus = ""
-    root.lastImportResult = null
-    if (root.hostWidget && typeof root.hostWidget.clearImportMessage === "function") {
-      root.hostWidget.clearImportMessage()
-    }
-    if (root.hostWidget) {
-      root.subscriptions = root.hostWidget.configuredSubscriptions
-      root.feedUrls = root.hostWidget.configuredFeedUrls
-      root.categories = root.hostWidget.configuredCategories
-      root.feedCategoryMap = root.hostWidget.feedCategoryMap
-      root.items = root.hostWidget.items
-      root.readSet = root.hostWidget.readSet
-      root.pollIntervalMinutes = root.hostWidget.configuredPollIntervalMinutes
-      root.maxItemsPerFeed = root.hostWidget.configuredMaxItemsPerFeed
-      root.itemsPerPage = root.hostWidget.configuredItemsPerPage
-      root.retentionDays = root.hostWidget.configuredRetentionDays
-      root.unreadOnlyDefault = root.hostWidget.configuredUnreadOnlyDefault
-      root.readerFontSize = root.hostWidget.configuredReaderFontSize
-      root.readerLineHeight = root.hostWidget.configuredReaderLineHeight
-      root.articleContentMap = root.hostWidget.articleContentMap
-      root.articleFetchIdentity = root.hostWidget.articleFetchIdentity
-      root.articleFetchStatus = root.hostWidget.articleFetchStatus
-      root.barSection = root.hostWidget.configuredBarSection
-      root.lastImportResult = null
-      root.shareStatus = ""
-      root.isFetching = root.hostWidget.isFetching === true
-      root.totalFeeds = root.hostWidget.totalFeeds
-      root.completedFeeds = root.hostWidget.completedFeeds
-      root.failedFeeds = root.hostWidget.failedFeeds
-    }
+    root.settingsReturnView = "reader"
+    if (root.store) root.store.clearImportMessage()
     root.controller.show()
   }
 
   function close() {
-    root.shareStatus = ""
-    root.lastImportResult = null
-    if (root.hostWidget && typeof root.hostWidget.clearImportMessage === "function") {
-      root.hostWidget.clearImportMessage()
-    }
+    if (root.store) root.store.clearImportMessage()
     root.controller.hide()
   }
 
@@ -110,24 +51,6 @@ Panel {
     if (root.bar && typeof root.bar.switchPanelFrom === "function")
       return root.bar.switchPanelFrom(root.barIdentity, direction)
     return false
-  }
-
-  function refreshFeeds() {
-    if (root.hostWidget && typeof root.hostWidget.fetchFeed === "function") {
-      root.hostWidget.fetchFeed()
-    }
-  }
-
-  function requestOpmlFileImport() {
-    if (root.hostWidget && typeof root.hostWidget.requestOpmlFileImport === "function") {
-      root.hostWidget.requestOpmlFileImport()
-    }
-  }
-
-  function requestOpmlFileExport() {
-    if (root.hostWidget && typeof root.hostWidget.requestOpmlFileExport === "function") {
-      root.hostWidget.requestOpmlFileExport()
-    }
   }
 
   function openAddFeed() {
@@ -145,10 +68,10 @@ Panel {
     bar: root.bar
     open: root.opened
     focusTarget: keyCatcher
-    contentWidth: readerView.articleOpen && readerView.articleZenMode
+    contentWidth: (readerView.articleOpen && readerView.articleZenMode) || (root.currentView === "summary" && summaryView.zenMode)
       ? panel.fittedContentWidth(panel.availableCardWidth)
       : panel.fittedContentWidth(Style.space(460))
-    contentHeight: readerView.articleOpen && readerView.articleZenMode
+    contentHeight: (readerView.articleOpen && readerView.articleZenMode) || (root.currentView === "summary" && summaryView.zenMode)
       ? panel.cappedContentHeight(panel.availableCardHeight)
       : panel.fittedContentHeight(Style.space(520))
 
@@ -157,9 +80,13 @@ Panel {
       anchors.fill: parent
       onCloseRequested: {
         if (root.currentView === "subscriptions") {
+          if (subsView.handleEscape()) return
           root.currentView = root.subscriptionsReturnView
-        } else if (root.currentView === "settings") {
+        } else if (root.currentView === "summary") {
+          if (summaryView.handleEscape()) return
           root.currentView = "reader"
+        } else if (root.currentView === "settings") {
+          root.currentView = root.settingsReturnView
         } else if (readerView.articleOpen) {
           readerView.closeArticle()
         } else if (readerView.drawerOpen) {
@@ -234,13 +161,42 @@ Panel {
             readerView.markAllRead()
             event.accepted = true
           } else if (event.key === Qt.Key_R) {
-            root.refreshFeeds()
+            if (root.store) root.store.fetchFeed()
             event.accepted = true
           } else if (event.key === Qt.Key_Slash) {
             readerView.focusSearch()
             event.accepted = true
           } else if (event.key === Qt.Key_C) {
             readerView.toggleCategoryDrawer()
+            event.accepted = true
+          } else if (event.key === Qt.Key_S) {
+            root.currentView = "summary"
+            event.accepted = true
+          }
+        } else if (root.currentView === "summary") {
+          if (event.key === Qt.Key_J || event.key === Qt.Key_Down) {
+            summaryView.scrollBy(64)
+            event.accepted = true
+          } else if (event.key === Qt.Key_K || event.key === Qt.Key_Up) {
+            summaryView.scrollBy(-64)
+            event.accepted = true
+          } else if (event.key === Qt.Key_PageDown || (event.key === Qt.Key_Space && !(event.modifiers & Qt.ShiftModifier))) {
+            summaryView.scrollPage(1)
+            event.accepted = true
+          } else if (event.key === Qt.Key_PageUp || event.key === Qt.Key_Space) {
+            summaryView.scrollPage(-1)
+            event.accepted = true
+          } else if (event.key === Qt.Key_Home) {
+            summaryView.scrollToEdge(false)
+            event.accepted = true
+          } else if (event.key === Qt.Key_End) {
+            summaryView.scrollToEdge(true)
+            event.accepted = true
+          } else if (event.key === Qt.Key_M) {
+            summaryView.markSummarizedRead()
+            event.accepted = true
+          } else if (event.key === Qt.Key_Z) {
+            summaryView.zenMode = !summaryView.zenMode
             event.accepted = true
           }
         }
@@ -258,32 +214,17 @@ Panel {
           id: readerView
           anchors.fill: parent
           visible: root.currentView === "reader"
-          hostWidget: root.hostWidget
-          items: root.items
-          subscriptions: root.subscriptions
-          categories: root.categories
-          feedCategoryMap: root.feedCategoryMap
-          readSet: root.readSet
-          emptyCopy: root.emptyCopy
+          store: root.store
           contentForeground: root.contentForeground
           contentFontFamily: root.contentFontFamily
-          itemsPerPage: root.itemsPerPage
-          unreadOnlyDefault: root.unreadOnlyDefault
-          readerFontSize: root.readerFontSize
-          readerLineHeight: root.readerLineHeight
-          articleContentMap: root.articleContentMap
-          articleFetchIdentity: root.articleFetchIdentity
-          articleFetchStatus: root.articleFetchStatus
-          isFetching: root.isFetching
-          totalFeeds: root.totalFeeds
-          completedFeeds: root.completedFeeds
-          failedFeeds: root.failedFeeds
 
           onOpenSettingsRequested: {
+            root.settingsReturnView = "reader"
             root.currentView = "settings"
           }
+          onOpenSummaryRequested: root.currentView = "summary"
           onAddFeedRequested: root.openAddFeed()
-          onRefreshRequested: root.refreshFeeds()
+          onRefreshRequested: if (root.store) root.store.fetchFeed()
         }
 
         // 2. Settings Home View
@@ -291,25 +232,17 @@ Panel {
           id: settingsView
           anchors.fill: parent
           visible: root.currentView === "settings"
-          hostWidget: root.hostWidget
-          subscriptions: root.subscriptions
-          pollIntervalMinutes: root.pollIntervalMinutes
-          maxItemsPerFeed: root.maxItemsPerFeed
-          itemsPerPage: root.itemsPerPage
-          retentionDays: root.retentionDays
-          barSection: root.barSection
-          unreadOnlyDefault: root.unreadOnlyDefault
-          shareStatus: root.shareStatus
+          store: root.store
           contentForeground: root.contentForeground
           contentFontFamily: root.contentFontFamily
 
-          onBackRequested: root.currentView = "reader"
+          onBackRequested: root.currentView = root.settingsReturnView
           onManageSubscriptionsRequested: {
             root.subscriptionsReturnView = "settings"
             root.currentView = "subscriptions"
           }
-          onImportOpmlRequested: root.requestOpmlFileImport()
-          onExportOpmlRequested: root.requestOpmlFileExport()
+          onImportOpmlRequested: if (root.store) root.store.requestOpmlFileImport()
+          onExportOpmlRequested: if (root.store) root.store.requestOpmlFileExport()
         }
 
         // 3. Subscriptions Subview
@@ -317,14 +250,27 @@ Panel {
           id: subsView
           anchors.fill: parent
           visible: root.currentView === "subscriptions"
-          hostWidget: root.hostWidget
-          subscriptions: root.subscriptions
+          store: root.store
           contentForeground: root.contentForeground
           contentFontFamily: root.contentFontFamily
 
           onBackRequested: root.currentView = root.subscriptionsReturnView
-          onSubscriptionsUpdated: function(next) {
-            root.subscriptions = next
+        }
+
+        // 4. AI Summary View
+        SummaryView {
+          id: summaryView
+          anchors.fill: parent
+          visible: root.currentView === "summary"
+          store: root.store
+          activeReaderCategory: readerView.currentCategory
+          contentForeground: root.contentForeground
+          contentFontFamily: root.contentFontFamily
+
+          onBackRequested: root.currentView = "reader"
+          onOpenSettingsRequested: {
+            root.settingsReturnView = "summary"
+            root.currentView = "settings"
           }
         }
       }

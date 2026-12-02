@@ -1,7 +1,8 @@
 import QtQuick
 import qs.Commons
+import qs.Commons as Commons
 import qs.Ui
-import "Model.js" as Model
+import "lib/model.mjs" as Model
 
 Item {
   id: root
@@ -16,8 +17,9 @@ Item {
   property bool isRead: false
   property bool hasPrevUnread: false
   property bool hasNextUnread: false
-  property color contentForeground: Color.foreground
+  property color contentForeground: Commons.Color.foreground
   property string contentFontFamily: Style.font.family
+  property var uiFont: Model.uiFontMetrics(Style.font.body)
 
   signal backRequested()
   signal openExternalRequested()
@@ -68,51 +70,9 @@ Item {
 
   onItemChanged: articleFlick.contentY = 0
 
-  component ToolbarButton: Rectangle {
-    id: btn
-
-    property string icon: ""
-    property string tip: ""
-    property color foreground: Color.foreground
-    property color iconColor: foreground
-    property bool iconBold: false
-    property real iconSize: Math.round(Style.font.body * 1.15)
-    property bool active: true
-
-    signal clicked()
-
-    width: Style.space(30)
-    height: Style.space(30)
-    radius: Style.space(4)
-    color: btnMouse.containsMouse && btn.active ? Qt.rgba(btn.foreground.r, btn.foreground.g, btn.foreground.b, 0.08) : "transparent"
-
-    Text {
-      anchors.centerIn: parent
-      text: btn.icon
-      textFormat: Text.PlainText
-      font.family: Style.font.family
-      font.pixelSize: btn.iconSize
-      font.bold: btn.iconBold
-      color: btn.iconColor
-    }
-
-    MouseArea {
-      id: btnMouse
-      anchors.fill: parent
-      hoverEnabled: true
-      cursorShape: btn.active ? Qt.PointingHandCursor : Qt.ArrowCursor
-      onClicked: if (btn.active) btn.clicked()
-    }
-
-    PanelToolTip {
-      visible: btnMouse.containsMouse && btn.tip !== ""
-      text: btn.tip
-    }
-  }
-
   Rectangle {
     anchors.fill: parent
-    color: Color.background
+    color: Commons.Color.background
   }
 
   Item {
@@ -125,7 +85,7 @@ Item {
     // In zen mode the controls recede until the pointer reaches them.
     opacity: root.zenMode && !headerHover.hovered ? 0.3 : 1.0
 
-    Behavior on opacity { NumberAnimation { duration: 160 } }
+    Behavior on opacity { NumberAnimation { duration: Style.duration(160); easing.type: Easing.OutCubic } }
 
     HoverHandler {
       id: headerHover
@@ -136,19 +96,22 @@ Item {
       anchors.verticalCenter: parent.verticalCenter
       spacing: Style.space(6)
 
-      ToolbarButton {
+      IconButton {
         width: Style.space(28)
         height: Style.space(28)
         icon: "󰁍"
-        iconSize: Style.font.subtitle
+        iconSize: root.uiFont.subtitle
+        fontFamily: root.contentFontFamily
         foreground: root.contentForeground
         tip: "Back to list (Esc)"
         onClicked: root.backRequested()
       }
 
-      ToolbarButton {
+      IconButton {
         visible: root.zenMode
         icon: "󰅃"
+        iconSize: root.uiFont.icon
+        fontFamily: root.contentFontFamily
         foreground: root.contentForeground
         active: root.hasPrevUnread
         opacity: active ? 1.0 : 0.35
@@ -156,9 +119,11 @@ Item {
         onClicked: root.prevUnreadRequested()
       }
 
-      ToolbarButton {
+      IconButton {
         visible: root.zenMode
         icon: "󰅀"
+        iconSize: root.uiFont.icon
+        fontFamily: root.contentFontFamily
         foreground: root.contentForeground
         active: root.hasNextUnread
         opacity: active ? 1.0 : 0.35
@@ -172,7 +137,7 @@ Item {
         text: "Article"
         textFormat: Text.PlainText
         font.family: root.contentFontFamily
-        font.pixelSize: Style.font.subtitle
+        font.pixelSize: root.uiFont.subtitle
         font.bold: true
         color: root.contentForeground
       }
@@ -183,58 +148,70 @@ Item {
       anchors.verticalCenter: parent.verticalCenter
       spacing: Style.space(3)
 
-      ToolbarButton {
+      IconButton {
         icon: root.isFetchingFull ? "󰑐" : "󰜎"
+        iconSize: root.uiFont.icon
+        fontFamily: root.contentFontFamily
         foreground: root.contentForeground
-        iconColor: root.isFetchingFull ? Color.accent : root.contentForeground
+        iconColor: root.isFetchingFull ? Commons.Color.accent : root.contentForeground
         active: !root.isFetchingFull
         tip: root.isFetchingFull ? "Fetching full article…" : "Fetch full article (F)"
         onClicked: root.fetchFullRequested()
       }
 
-      ToolbarButton {
+      IconButton {
         icon: "A-"
-        iconSize: Style.font.caption
+        iconSize: root.uiFont.caption
         iconBold: true
+        fontFamily: root.contentFontFamily
         foreground: root.contentForeground
         tip: "Smaller text (-) · " + root.readerFontSize + "px"
         onClicked: root.readerPreferencesChanged(root.readerFontSize - 1, root.readerLineHeight)
       }
 
-      ToolbarButton {
+      IconButton {
         icon: "A+"
-        iconSize: Style.font.caption
+        iconSize: root.uiFont.caption
         iconBold: true
+        fontFamily: root.contentFontFamily
         foreground: root.contentForeground
         tip: "Larger text (+) · " + root.readerFontSize + "px"
         onClicked: root.readerPreferencesChanged(root.readerFontSize + 1, root.readerLineHeight)
       }
 
-      ToolbarButton {
+      IconButton {
         icon: "󰉢"
+        iconSize: root.uiFont.icon
+        fontFamily: root.contentFontFamily
         foreground: root.contentForeground
         tip: "Line spacing · " + root.readerLineHeight.toFixed(1) + "×"
         onClicked: root.readerPreferencesChanged(root.readerFontSize, root.readerLineHeight >= 1.8 ? 1.1 : root.readerLineHeight + 0.1)
       }
 
-      ToolbarButton {
+      IconButton {
         icon: "󰊴"
+        iconSize: root.uiFont.icon
+        fontFamily: root.contentFontFamily
         foreground: root.contentForeground
-        iconColor: root.zenMode ? Color.accent : root.contentForeground
+        iconColor: root.zenMode ? Commons.Color.accent : root.contentForeground
         tip: root.zenMode ? "Exit zen mode (Z)" : "Zen mode: full-screen reading (Z)"
         onClicked: root.zenMode = !root.zenMode
       }
 
-      ToolbarButton {
+      IconButton {
         icon: root.isRead ? "󰄱" : "󰄬"
+        iconSize: root.uiFont.icon
+        fontFamily: root.contentFontFamily
         foreground: root.contentForeground
-        iconColor: root.isRead ? root.mutedColor : Color.accent
+        iconColor: root.isRead ? root.mutedColor : Commons.Color.accent
         tip: root.isRead ? "Mark as unread (M)" : "Mark as read (M)"
         onClicked: root.toggleReadRequested()
       }
 
-      ToolbarButton {
+      IconButton {
         icon: "󰌹"
+        iconSize: root.uiFont.icon
+        fontFamily: root.contentFontFamily
         foreground: root.contentForeground
         tip: "Open in browser (O)"
         onClicked: root.openExternalRequested()
@@ -257,7 +234,7 @@ Item {
     Rectangle {
       height: parent.height
       radius: parent.radius
-      color: Color.accent
+      color: Commons.Color.accent
       width: {
         var range = articleFlick.contentHeight - articleFlick.height
         if (range <= 0) return parent.width
@@ -329,7 +306,7 @@ Item {
         textFormat: Text.PlainText
         font.family: root.contentFontFamily
         font.pixelSize: Math.max(10, root.readerFontSize - 3)
-        color: Color.accent
+        color: Commons.Color.accent
       }
 
       Text {
@@ -340,7 +317,7 @@ Item {
         textFormat: Text.PlainText
         font.family: root.contentFontFamily
         font.pixelSize: Math.max(10, root.readerFontSize - 3)
-        color: "#ff6b6b"
+        color: Commons.Color.urgent
       }
 
       Rectangle {
@@ -348,7 +325,7 @@ Item {
         height: root.zenMode ? 2 : 1
         radius: height / 2
         color: root.zenMode
-          ? Qt.rgba(Color.accent.r, Color.accent.g, Color.accent.b, 0.6)
+          ? Qt.rgba(Commons.Color.accent.r, Commons.Color.accent.g, Commons.Color.accent.b, 0.6)
           : Qt.rgba(root.contentForeground.r, root.contentForeground.g, root.contentForeground.b, 0.08)
       }
 
@@ -388,7 +365,7 @@ Item {
           font.family: root.contentFontFamily
           font.pixelSize: Math.max(10, root.readerFontSize - 3)
           font.underline: endLinkMouse.containsMouse
-          color: endLinkMouse.containsMouse ? Color.accent : root.mutedColor
+          color: endLinkMouse.containsMouse ? Commons.Color.accent : root.mutedColor
 
           MouseArea {
             id: endLinkMouse
@@ -407,7 +384,7 @@ Item {
           font.family: root.contentFontFamily
           font.pixelSize: Math.max(10, root.readerFontSize - 3)
           font.underline: nextUnreadMouse.containsMouse
-          color: nextUnreadMouse.containsMouse ? Color.accent : root.mutedColor
+          color: nextUnreadMouse.containsMouse ? Commons.Color.accent : root.mutedColor
 
           MouseArea {
             id: nextUnreadMouse

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import Model from "../Model.js";
+import * as Model from "../lib/model.mjs";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -89,15 +89,7 @@ test("malicious OPML metadata is preserved literally by parser and not converted
 });
 
 test("all QML text rendering components with dynamic/untrusted data explicitly declare Text.PlainText", () => {
-  const qmlFiles = [
-    "ArticleDetailView.qml",
-    "ArticleRow.qml",
-    "CategoryDrawer.qml",
-    "ReaderView.qml",
-    "SettingsView.qml",
-    "SubscriptionsView.qml",
-    "SearchField.qml",
-  ];
+  const qmlFiles = fs.readdirSync(rootDir).filter((f) => f.endsWith(".qml"));
 
   const dynamicBindings = [
     /text\s*:\s*root\.articleText/,

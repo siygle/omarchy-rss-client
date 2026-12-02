@@ -1,11 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createRequire } from "node:module";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
-
-const require = createRequire(import.meta.url);
-const Model = require(join(dirname(fileURLToPath(import.meta.url)), "..", "Model.js"));
+import * as Model from "../lib/model.mjs";
 
 test("mergeFeedArticles incrementally updates articles for a single feed and preserves others", () => {
   const now = Date.now();
@@ -359,3 +354,53 @@ test("incremental article arrival immediately updates category counts and unread
   assert.equal(cats.find(c => c.id === "Linux").count, 2);
 });
 
+
+test("createFetchScheduler raw-output mode performs one-hop HTML discovery and short-circuits remaining candidates", async () => {
+  const html = `<!doctype html><html><head>
+    <link rel="alternate" type="application/rss+xml" href="/first.xml">
+    <link rel="alternate" type="application/rss+xml" href="/second.xml">
+  </head><body>Blog</body></html>`;
+  const rss = `<?xml version="1.0"?><rss version="2.0"><channel><title>Discovered Blog</title>
+    <item><guid>d-1</guid><link>https://blog.example/post-1</link><title>Post 1</title><description>Hello</description></item>
+  </channel></rss>`;
+
+  const fetched = [];
+  const subs = [{ url: "https://blog.example/writing", title: "Blog", category: "Reading", categoryPath: ["Reading"] }];
+  let batchResult = null;
+
+  await new Promise((resolve) => {
+    const scheduler = Model.createFetchScheduler({
+      maxConcurrent: 1,
+      passEntry: true,
+      subscriptions: subs,
+      maxItemsPerFeed: 10,
+      retentionDays: 30,
+      fetchFn: (entry, done) => {
+        fetched.push(entry.url);
+        setTimeout(() => {
+          if (entry.url === "https://blog.example/writing") {
+            done(null, { exitCode: 0, rawOutput: html + "\n__OMARCHY_CT__:text/html; charset=utf-8" });
+          } else if (entry.url === "https://blog.example/first.xml") {
+            done(null, { exitCode: 0, rawOutput: rss + "\n__OMARCHY_CT__:application/rss+xml" });
+          } else {
+            done(null, { exitCode: 0, rawOutput: html + "\n__OMARCHY_CT__:text/html" });
+          }
+        }, 5);
+      },
+      onBatchComplete: (articles, status) => {
+        batchResult = { articles, status };
+        resolve();
+      }
+    });
+    scheduler.start(["https://blog.example/writing"]);
+  });
+
+  // second.xml must be skipped once first.xml resolves the subscription.
+  assert.deepEqual(fetched, ["https://blog.example/writing", "https://blog.example/first.xml"]);
+  assert.equal(batchResult.articles.length, 1);
+  assert.equal(batchResult.articles[0].feedUrl, "https://blog.example/writing");
+  assert.equal(batchResult.articles[0].category, "Reading");
+  assert.equal(batchResult.articles[0].feedName, "Discovered Blog");
+  assert.ok(batchResult.articles[0].fetchedAtMs > 0);
+  assert.equal(batchResult.status.failedFeeds, 0);
+});

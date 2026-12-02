@@ -1,11 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createRequire } from "node:module";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
-
-const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-const Model = createRequire(import.meta.url)(join(root, "Model.js"));
+import * as Model from "../lib/model.mjs";
 
 // Hostile bodies sized to the 2 MiB feed download limit. Each pattern made the
 // old regex parser rescan the rest of the body from every unclosed opening:

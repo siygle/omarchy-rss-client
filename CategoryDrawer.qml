@@ -1,6 +1,9 @@
 import QtQuick
+import QtQuick.Layouts
 import qs.Commons
+import qs.Commons as Commons
 import qs.Ui
+import "lib/model.mjs" as Model
 
 Item {
   id: root
@@ -8,8 +11,9 @@ Item {
   property var categories: []
   property string selectedCategory: "all"
   property bool isOpen: false
-  property color contentForeground: Color.foreground
+  property color contentForeground: Commons.Color.foreground
   property string contentFontFamily: Style.font.family
+  property var uiFont: Model.uiFontMetrics(Style.font.body)
 
   signal categorySelected(string categoryId)
   signal closeRequested()
@@ -20,7 +24,7 @@ Item {
   clip: true
 
   Behavior on width {
-    NumberAnimation { duration: 150; easing.type: Easing.OutQuad }
+    NumberAnimation { duration: Style.duration(150); easing.type: Easing.OutCubic }
   }
 
   Rectangle {
@@ -30,32 +34,25 @@ Item {
     border.width: 1
     radius: Style.space(4)
 
-    Column {
+    ColumnLayout {
       anchors.fill: parent
       anchors.margins: Style.space(6)
       spacing: Style.space(5)
 
-      // Drawer Header
-      Row {
-        width: parent.width
-        height: Style.space(22)
-        spacing: Style.space(4)
-
-        Text {
-          anchors.verticalCenter: parent.verticalCenter
-          text: "CATEGORIES"
-          font.family: root.contentFontFamily
-          font.pixelSize: Style.font.caption
-          font.bold: true
-          color: Qt.rgba(contentForeground.r, contentForeground.g, contentForeground.b, 0.45)
-        }
+      Text {
+        Layout.fillWidth: true
+        text: "CATEGORIES"
+        textFormat: Text.PlainText
+        font.family: root.contentFontFamily
+        font.pixelSize: root.uiFont.caption
+        font.bold: true
+        color: Qt.rgba(contentForeground.r, contentForeground.g, contentForeground.b, 0.45)
       }
 
-      // Category List
       ListView {
         id: catList
-        width: parent.width
-        height: parent.height - Style.space(28)
+        Layout.fillWidth: true
+        Layout.fillHeight: true
         model: root.categories || []
         spacing: Style.space(4)
         clip: true
@@ -63,22 +60,22 @@ Item {
         delegate: Rectangle {
           id: catRow
           width: catList.width
-          height: Style.space(30)
+          height: Math.max(Style.space(30), root.uiFont.caption + Style.space(18))
           radius: Style.space(4)
 
           readonly property bool isCurrent: (modelData.id || "all").toLowerCase() === root.selectedCategory.toLowerCase()
           readonly property bool hovered: rowMouse.containsMouse
 
           color: isCurrent
-            ? Qt.rgba(Color.accent.r, Color.accent.g, Color.accent.b, 0.18)
+            ? Qt.rgba(Commons.Color.accent.r, Commons.Color.accent.g, Commons.Color.accent.b, 0.18)
             : (hovered ? Qt.rgba(contentForeground.r, contentForeground.g, contentForeground.b, 0.07) : Qt.rgba(contentForeground.r, contentForeground.g, contentForeground.b, 0.035))
           border.color: isCurrent
-            ? Color.accent
+            ? Commons.Color.accent
             : (hovered ? Qt.rgba(contentForeground.r, contentForeground.g, contentForeground.b, 0.14) : Qt.rgba(contentForeground.r, contentForeground.g, contentForeground.b, 0.07))
           border.width: 1
 
-          Behavior on color { ColorAnimation { duration: 80 } }
-          Behavior on border.color { ColorAnimation { duration: 80 } }
+          Behavior on color { ColorAnimation { duration: Style.duration(80) } }
+          Behavior on border.color { ColorAnimation { duration: Style.duration(80) } }
 
           Item {
             anchors.fill: parent
@@ -90,10 +87,10 @@ Item {
               visible: (modelData.unreadCount || 0) > 0
               anchors.right: parent.right
               anchors.verticalCenter: parent.verticalCenter
-              height: Style.space(16)
+              height: Math.max(Style.space(16), badgeText.implicitHeight + Style.space(4))
               width: Math.max(height, badgeText.implicitWidth + Style.space(6))
               radius: height / 2
-              color: isCurrent ? Color.accent : Qt.rgba(contentForeground.r, contentForeground.g, contentForeground.b, 0.12)
+              color: isCurrent ? Commons.Color.accent : Qt.rgba(contentForeground.r, contentForeground.g, contentForeground.b, 0.12)
 
               Text {
                 id: badgeText
@@ -101,9 +98,9 @@ Item {
                 text: String(modelData.unreadCount || 0)
                 textFormat: Text.PlainText
                 font.family: root.contentFontFamily
-                font.pixelSize: Style.font.caption
+                font.pixelSize: root.uiFont.caption
                 font.bold: true
-                color: isCurrent ? Color.background : root.contentForeground
+                color: isCurrent ? Commons.Color.background : root.contentForeground
               }
             }
 
@@ -116,9 +113,9 @@ Item {
               elide: Text.ElideRight
               textFormat: Text.PlainText
               font.family: root.contentFontFamily
-              font.pixelSize: Style.font.caption
+              font.pixelSize: root.uiFont.caption
               font.bold: isCurrent
-              color: isCurrent ? Color.accent : Qt.rgba(contentForeground.r, contentForeground.g, contentForeground.b, 0.85)
+              color: isCurrent ? Commons.Color.accent : Qt.rgba(contentForeground.r, contentForeground.g, contentForeground.b, 0.85)
             }
           }
 
@@ -127,9 +124,7 @@ Item {
             anchors.fill: parent
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
-            onClicked: {
-              root.categorySelected(modelData.id || "all")
-            }
+            onClicked: root.categorySelected(modelData.id || "all")
           }
         }
       }

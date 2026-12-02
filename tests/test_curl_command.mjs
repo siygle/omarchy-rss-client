@@ -1,12 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createRequire } from "node:module";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import * as Model from "../lib/model.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-const Model = createRequire(import.meta.url)(join(root, "Model.js"));
 
 // Marketplace review: an autodiscovered feed URL such as
 // https://evil.example/[1-100000] reached curl with globbing on, so one queue
@@ -73,7 +72,9 @@ test("non-HTTPS or option-shaped URLs produce no command", () => {
 });
 
 test("every curl invocation in the QML goes through the guarded builders", () => {
-  for (const file of ["BarWidget.qml", "Panel.qml", "ReaderView.qml", "SettingsView.qml", "SubscriptionsView.qml", "ArticleDetailView.qml", "SafeTextInput.qml"]) {
+  const qmlFiles = readdirSync(root).filter((f) => f.endsWith(".qml"));
+  assert.ok(qmlFiles.length > 0);
+  for (const file of qmlFiles) {
     const source = readFileSync(join(root, file), "utf8");
     assert.ok(!/["']curl["']/.test(source), `${file} builds a curl argv directly`);
   }

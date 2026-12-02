@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
-import Model from "../Model.js";
+import * as Model from "../lib/model.mjs";
 
 test("filePathFromUrl handles file URLs with spaces, parens, unicode, # and %", () => {
   assert.equal(
@@ -102,11 +102,14 @@ test("editor and share imports reject userinfo and token-query URLs", () => {
   assert.deepEqual(shared, ["https://ok.example/rss?category=tech"]);
 });
 
-test("BarWidget does not pass OPML export content through argv or log imported URLs", () => {
-  const qml = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), "..", "BarWidget.qml"), "utf8");
-  assert.equal(qml.includes("content = sys.argv[2]"), false);
-  assert.equal(qml.includes("opmlContent\n    ]"), false);
-  assert.equal(qml.includes("JSON.stringify(result)"), false);
+test("OPML service does not pass export content through argv or log imported URLs", () => {
+  const rootDir = path.join(path.dirname(new URL(import.meta.url).pathname), "..");
+  for (const file of ["BarWidget.qml", "RssStore.qml", "OpmlService.qml"]) {
+    const qml = fs.readFileSync(path.join(rootDir, file), "utf8");
+    assert.equal(qml.includes("content = sys.argv[2]"), false);
+    assert.equal(qml.includes("opmlContent\n    ]"), false);
+    assert.equal(qml.includes("JSON.stringify(result)"), false);
+  }
 });
 
 test("calculateImportResult generates expected report and messages", () => {
@@ -358,29 +361,10 @@ test("file reader rejects oversized files > 5 MiB, directories, and non-files", 
     const invalidXmlFile = path.join(tmpDir, "invalid.opml");
     fs.writeFileSync(invalidXmlFile, "Plain text not xml");
 
+    const readScript = path.join(path.dirname(new URL(import.meta.url).pathname), "..", "scripts", "read_opml.py");
     function runReader(filePath) {
       try {
-        const stdout = execFileSync("python3", [
-          "-c",
-          "import os, sys\n" +
-          "path = sys.argv[1]\n" +
-          "if not os.path.exists(path):\n" +
-          "    sys.stderr.write('File not found\\n')\n" +
-          "    sys.exit(1)\n" +
-          "if os.path.isdir(path):\n" +
-          "    sys.stderr.write('Selected path is a directory\\n')\n" +
-          "    sys.exit(2)\n" +
-          "if not os.path.isfile(path):\n" +
-          "    sys.stderr.write('Selected path is not a regular file\\n')\n" +
-          "    sys.exit(3)\n" +
-          "size = os.path.getsize(path)\n" +
-          "if size > 5242880:\n" +
-          "    sys.stderr.write('File exceeds 5 MiB limit\\n')\n" +
-          "    sys.exit(4)\n" +
-          "with open(path, 'rb') as f:\n" +
-          "    sys.stdout.buffer.write(f.read())\n",
-          filePath
-        ], { encoding: "utf-8" });
+        const stdout = execFileSync("python3", [readScript, filePath], { encoding: "utf-8" });
         return { ok: true, stdout };
       } catch (err) {
         return { ok: false, status: err.status, stderr: err.stderr ? err.stderr.toString().trim() : "" };
@@ -823,8 +807,14 @@ test("plain URL list imports share the per-import feed limit", () => {
   assert.equal(details.skippedCount, 25);
 });
 
-test("BarWidget routes every import through the bounded parser", () => {
-  const source = fs.readFileSync(new URL("../BarWidget.qml", import.meta.url), "utf8");
-  assert.equal((source.match(/Model\.parseImportDetails\(/g) || []).length, 2);
-  assert.doesNotMatch(source, /Model\.parseOpmlDetails\(/);
+test("OPML import routes every import through the bounded parser", () => {
+  const rootDir = path.join(path.dirname(new URL(import.meta.url).pathname), "..");
+  const qmlFiles = fs.readdirSync(rootDir).filter((f) => f.endsWith(".qml"));
+  let boundedCalls = 0;
+  for (const file of qmlFiles) {
+    const source = fs.readFileSync(path.join(rootDir, file), "utf8");
+    boundedCalls += (source.match(/Model\.parseImportDetails\(/g) || []).length;
+    assert.doesNotMatch(source, /Model\.parseOpmlDetails\(/, `${file} must not bypass parseImportDetails`);
+  }
+  assert.ok(boundedCalls >= 1);
 });

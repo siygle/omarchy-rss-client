@@ -1,7 +1,8 @@
 import QtQuick
 import qs.Commons
+import qs.Commons as Commons
 import qs.Ui
-import "Model.js" as Model
+import "lib/model.mjs" as Model
 
 Item {
   id: root
@@ -10,28 +11,29 @@ Item {
   property bool isRead: false
   property bool isSelected: false
   property string categoryName: ""
-  property color contentForeground: Color.foreground
+  property color contentForeground: Commons.Color.foreground
   property string contentFontFamily: Style.font.family
+  property var uiFont: Model.uiFontMetrics(Style.font.body)
 
   signal activated()
   signal openExternal()
   signal toggleRead()
 
-  height: Style.space(42)
+  height: Math.max(Style.space(42), root.uiFont.body + root.uiFont.caption + Style.space(20))
   width: parent ? parent.width : 300
 
   readonly property color mutedColor: Qt.rgba(contentForeground.r, contentForeground.g, contentForeground.b, 0.45)
-  readonly property bool actionHovered: markHover.containsMouse || linkHover.containsMouse
+  readonly property bool actionHovered: markBtn.hovered || linkBtn.hovered
   readonly property bool hovered: mouseArea.containsMouse || actionHovered
 
   Rectangle {
     anchors.fill: parent
     radius: Style.space(4)
     color: root.isSelected
-      ? Qt.rgba(Color.accent.r, Color.accent.g, Color.accent.b, 0.14)
+      ? Qt.rgba(Commons.Color.accent.r, Commons.Color.accent.g, Commons.Color.accent.b, 0.14)
       : (root.hovered ? Qt.rgba(contentForeground.r, contentForeground.g, contentForeground.b, 0.05) : "transparent")
 
-    Behavior on color { ColorAnimation { duration: 80 } }
+    Behavior on color { ColorAnimation { duration: Style.duration(80) } }
   }
 
   MouseArea {
@@ -56,7 +58,7 @@ Item {
       width: root.isRead ? Style.space(4) : Style.space(6)
       height: width
       radius: width / 2
-      color: root.isRead ? "transparent" : Color.accent
+      color: root.isRead ? "transparent" : Commons.Color.accent
       border.color: root.isRead ? Qt.rgba(contentForeground.r, contentForeground.g, contentForeground.b, 0.15) : "transparent"
       border.width: 1
     }
@@ -71,73 +73,32 @@ Item {
     anchors.verticalCenter: parent.verticalCenter
     spacing: Style.space(2)
 
-    // Mark read/unread toggle
-    Rectangle {
+    IconButton {
+      id: markBtn
       width: Style.space(22)
       height: Style.space(22)
-      radius: Style.space(4)
-      color: markHover.containsMouse ? Qt.rgba(contentForeground.r, contentForeground.g, contentForeground.b, 0.1) : "transparent"
-
-      Text {
-        anchors.centerIn: parent
-        text: root.isRead ? "󰄱" : "󰄬"
-        font.family: root.contentFontFamily
-        font.pixelSize: Style.font.caption
-        color: root.isRead ? root.mutedColor : Color.accent
-      }
-
-      MouseArea {
-        id: markHover
-        anchors.fill: parent
-        hoverEnabled: true
-        cursorShape: Qt.PointingHandCursor
-        onClicked: root.toggleRead()
-      }
-
-      // Tooltips are popups and cost as much as the rest of the row to
-      // create, so build them only while hovered; a page flip rebuilds
-      // every row.
-      Loader {
-        anchors.fill: parent
-        active: markHover.containsMouse
-        sourceComponent: PanelToolTip {
-          visible: markHover.containsMouse
-          text: root.isRead ? "Mark as unread" : "Mark as read"
-        }
-      }
+      icon: root.isRead ? "󰄱" : "󰄬"
+      iconSize: root.uiFont.caption
+      fontFamily: root.contentFontFamily
+      foreground: root.contentForeground
+      iconColor: root.isRead ? root.mutedColor : Commons.Color.accent
+      hoverColor: Qt.rgba(root.contentForeground.r, root.contentForeground.g, root.contentForeground.b, 0.1)
+      tip: root.isRead ? "Mark as unread" : "Mark as read"
+      onClicked: root.toggleRead()
     }
 
-    // Open in browser button
-    Rectangle {
+    IconButton {
+      id: linkBtn
       width: Style.space(22)
       height: Style.space(22)
-      radius: Style.space(4)
-      color: linkHover.containsMouse ? Qt.rgba(contentForeground.r, contentForeground.g, contentForeground.b, 0.1) : "transparent"
-
-      Text {
-        anchors.centerIn: parent
-        text: "󰌹"
-        font.family: root.contentFontFamily
-        font.pixelSize: Style.font.caption
-        color: root.mutedColor
-      }
-
-      MouseArea {
-        id: linkHover
-        anchors.fill: parent
-        hoverEnabled: true
-        cursorShape: Qt.PointingHandCursor
-        onClicked: root.openExternal()
-      }
-
-      Loader {
-        anchors.fill: parent
-        active: linkHover.containsMouse
-        sourceComponent: PanelToolTip {
-          visible: linkHover.containsMouse
-          text: "Open in browser"
-        }
-      }
+      icon: "󰌹"
+      iconSize: root.uiFont.caption
+      fontFamily: root.contentFontFamily
+      foreground: root.contentForeground
+      iconColor: root.mutedColor
+      hoverColor: Qt.rgba(root.contentForeground.r, root.contentForeground.g, root.contentForeground.b, 0.1)
+      tip: "Open in browser"
+      onClicked: root.openExternal()
     }
   }
 
@@ -147,7 +108,7 @@ Item {
     anchors.left: unreadDot.right
     anchors.leftMargin: Style.space(6)
     anchors.right: actionRow.visible ? actionRow.left : parent.right
-    anchors.rightMargin: actionRow.visible ? Style.space(4) : Style.space(4)
+    anchors.rightMargin: Style.space(4)
     anchors.verticalCenter: parent.verticalCenter
     spacing: 1
 
@@ -157,7 +118,7 @@ Item {
       elide: Text.ElideRight
       textFormat: Text.PlainText
       font.family: root.contentFontFamily
-      font.pixelSize: Style.font.body
+      font.pixelSize: root.uiFont.body
       font.bold: !root.isRead
       color: root.isRead ? root.mutedColor : root.contentForeground
     }
@@ -175,7 +136,7 @@ Item {
       elide: Text.ElideRight
       textFormat: Text.PlainText
       font.family: root.contentFontFamily
-      font.pixelSize: Style.font.caption
+      font.pixelSize: root.uiFont.caption
       color: root.mutedColor
     }
   }

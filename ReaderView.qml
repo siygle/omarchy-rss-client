@@ -1,31 +1,34 @@
 import QtQuick
 import qs.Commons
+import qs.Commons as Commons
 import qs.Ui
-import "Model.js" as Model
+import "lib/model.mjs" as Model
 
 Item {
   id: root
 
-  property var hostWidget: null
-  property var items: []
-  property var subscriptions: []
-  property var categories: []
-  property var feedCategoryMap: ({})
-  property var readSet: []
-  property string emptyCopy: "Add feed URLs in Settings."
-  property color contentForeground: Color.foreground
+  property var store: null
+  property color contentForeground: Commons.Color.foreground
   property string contentFontFamily: Style.font.family
-  property int itemsPerPage: 10
-  property bool unreadOnlyDefault: false
-  property int readerFontSize: 16
-  property real readerLineHeight: 1.3
-  property var articleContentMap: ({})
-  property string articleFetchIdentity: ""
-  property string articleFetchStatus: ""
-  property bool isFetching: hostWidget ? hostWidget.isFetching === true : false
-  property int totalFeeds: hostWidget ? hostWidget.totalFeeds : 0
-  property int completedFeeds: hostWidget ? hostWidget.completedFeeds : 0
-  property int failedFeeds: hostWidget ? hostWidget.failedFeeds : 0
+  property var uiFont: store ? store.uiFont : Model.uiFontMetrics(Style.font.body)
+
+  readonly property var items: store ? store.items : []
+  readonly property var subscriptions: store ? store.subscriptions : []
+  readonly property var categories: store ? store.categories : []
+  readonly property var feedCategoryMap: store ? store.feedCategoryMap : ({})
+  readonly property var readSet: store ? store.readSet : []
+  readonly property string emptyCopy: store ? store.emptyCopy : "Add feed URLs in Settings."
+  readonly property int itemsPerPage: store ? store.itemsPerPage : 10
+  readonly property bool unreadOnlyDefault: store ? store.unreadOnlyDefault : false
+  readonly property int readerFontSize: store ? store.readerFontSize : 16
+  readonly property real readerLineHeight: store ? store.readerLineHeight : 1.3
+  readonly property var articleContentMap: store ? store.articleContentMap : ({})
+  readonly property string articleFetchIdentity: store ? store.articleFetchIdentity : ""
+  readonly property string articleFetchStatus: store ? store.articleFetchStatus : ""
+  readonly property bool isFetching: store ? store.isFetching : false
+  readonly property int totalFeeds: store ? store.totalFeeds : 0
+  readonly property int completedFeeds: store ? store.completedFeeds : 0
+  readonly property int failedFeeds: store ? store.failedFeeds : 0
 
   property string currentCategory: "all"
   property bool unreadOnly: unreadOnlyDefault
@@ -40,9 +43,9 @@ Item {
   property alias articleView: articleDetailView
 
   signal openSettingsRequested()
+  signal openSummaryRequested()
   signal addFeedRequested()
   signal refreshRequested()
-  signal markAllReadRequested()
 
   function toggleCategoryDrawer() {
     root.drawerOpen = !root.drawerOpen
@@ -78,9 +81,7 @@ Item {
     if (!item) return
     root.articleZenMode = false
     root.openedArticle = item
-    if (root.hostWidget && typeof root.hostWidget.markItemRead === "function") {
-      root.hostWidget.markItemRead(item)
-    }
+    if (root.store) root.store.markItemRead(item)
   }
 
   // Steps to the nearest unread article in the current category/search,
@@ -108,8 +109,8 @@ Item {
 
   function openExternalItem(item) {
     if (!item) return
-    if (root.hostWidget && typeof root.hostWidget.activateItem === "function") {
-      root.hostWidget.activateItem(item)
+    if (root.store) {
+      root.store.activateItem(item)
     } else {
       var url = Model.activateUrl(item)
       if (url) Qt.openUrlExternally(url)
@@ -122,37 +123,15 @@ Item {
   }
 
   function fetchFullArticle(item) {
-    if (root.hostWidget && typeof root.hostWidget.fetchArticleContent === "function") {
-      root.hostWidget.fetchArticleContent(item)
-    }
+    if (root.store) root.store.fetchArticleContent(item)
   }
 
   function updateReaderPreferences(fontSize, lineHeight) {
-    root.readerFontSize = Model.readerFontSize(fontSize)
-    root.readerLineHeight = Model.readerLineHeight(lineHeight)
-    if (root.hostWidget && typeof root.hostWidget.updateReaderPreferences === "function") {
-      root.hostWidget.updateReaderPreferences(root.readerFontSize, root.readerLineHeight)
-    }
+    if (root.store) root.store.updateReaderPreferences(fontSize, lineHeight)
   }
 
   function toggleReadItem(item) {
-    if (!item) return
-    var isCurrentlyRead = Model.isRead(root.readSet, item)
-    if (isCurrentlyRead) {
-      // Mark unread by removing from readSet
-      var next = []
-      var id = Model.itemIdentity(item)
-      for (var i = 0; i < root.readSet.length; i++) {
-        if (root.readSet[i] !== id) next.push(root.readSet[i])
-      }
-      if (root.hostWidget && typeof root.hostWidget.applyLocalRead === "function") {
-        root.hostWidget.applyLocalRead(next)
-      }
-    } else {
-      if (root.hostWidget && typeof root.hostWidget.markItemRead === "function") {
-        root.hostWidget.markItemRead(item)
-      }
-    }
+    if (root.store) root.store.toggleReadItem(item)
   }
 
   function markAllRead() {
@@ -163,9 +142,7 @@ Item {
     }
     markAllReadConfirmTimer.stop()
     root.markAllReadConfirming = false
-    if (root.hostWidget && typeof root.hostWidget.markItemsRead === "function") {
-      root.hostWidget.markItemsRead(root.items)
-    }
+    if (root.store) root.store.markItemsRead(root.items)
   }
 
   Timer {
@@ -175,37 +152,49 @@ Item {
     onTriggered: root.markAllReadConfirming = false
   }
 
-  // Derived filtered articles model
   readonly property var allFilteredArticles: Model.filterReaderArticles(root.items, {
     category: root.currentCategory,
     unreadOnly: root.unreadOnly,
     search: root.searchQuery,
     readSet: root.readSet,
     subscriptions: root.subscriptions,
-    feedCategoryMap: root.feedCategoryMap
+    alreadyEnriched: true
   })
 
   // Navigation ignores the unread-only filter so the opened article, which is
   // marked read on open, still anchors the search for its neighbours.
-  readonly property var navigationArticles: Model.filterReaderArticles(root.items, {
-    category: root.currentCategory,
-    unreadOnly: false,
-    search: root.searchQuery,
-    readSet: [],
-    subscriptions: root.subscriptions,
-    feedCategoryMap: root.feedCategoryMap
-  })
+  readonly property var navigationArticles: root.articleOpen
+    ? Model.filterReaderArticles(root.items, {
+        category: root.currentCategory,
+        unreadOnly: false,
+        search: root.searchQuery,
+        readSet: [],
+        subscriptions: root.subscriptions,
+        alreadyEnriched: true
+      })
+    : []
   readonly property var nextUnreadArticle: root.articleOpen ? Model.adjacentUnreadArticle(root.navigationArticles, root.readSet, root.openedArticle, 1) : null
   readonly property var prevUnreadArticle: root.articleOpen ? Model.adjacentUnreadArticle(root.navigationArticles, root.readSet, root.openedArticle, -1) : null
 
   readonly property int totalFilteredCount: allFilteredArticles.length
-  readonly property int totalPages: Math.max(1, Math.ceil(totalFilteredCount / Math.max(1, root.itemsPerPage)))
-  readonly property var pageArticles: {
-    var start = root.currentPage * root.itemsPerPage
-    return allFilteredArticles.slice(start, start + root.itemsPerPage)
+  readonly property int totalPages: Model.pageCount(allFilteredArticles, root.itemsPerPage)
+  readonly property int effectivePage: Model.pageIndex(allFilteredArticles, root.currentPage, root.itemsPerPage)
+  readonly property var pageArticles: Model.pageItems(allFilteredArticles, root.effectivePage, root.itemsPerPage)
+
+  onTotalPagesChanged: {
+    if (root.currentPage >= root.totalPages) {
+      root.currentPage = Math.max(0, root.totalPages - 1)
+      root.selectedIndex = 0
+    }
   }
 
-  readonly property int totalUnreadCount: Model.unreadCount(root.items, root.readSet)
+  onPageArticlesChanged: {
+    if (root.selectedIndex >= root.pageArticles.length) {
+      root.selectedIndex = Math.max(0, root.pageArticles.length - 1)
+    }
+  }
+
+  readonly property int totalUnreadCount: root.store ? root.store.badgeCount : Model.unreadCount(root.items, root.readSet)
   readonly property bool hasCategories: (root.categories || []).length > 1
 
   onCurrentCategoryChanged: {
@@ -229,7 +218,7 @@ Item {
     root.markAllReadConfirming = false
   }
 
-  // 1. Header Bar (anchored top)
+  // 1. Header Bar
   Item {
     id: headerBar
     anchors.top: parent.top
@@ -237,7 +226,6 @@ Item {
     anchors.right: parent.right
     height: Style.space(30)
 
-    // Status Metadata (left-aligned)
     Text {
       anchors.left: parent.left
       anchors.verticalCenter: parent.verticalCenter
@@ -247,149 +235,86 @@ Item {
       }
       textFormat: Text.PlainText
       font.family: root.contentFontFamily
-      font.pixelSize: Style.font.caption
+      font.pixelSize: root.uiFont.caption
       font.bold: true
       color: Qt.rgba(root.contentForeground.r, root.contentForeground.g, root.contentForeground.b, 0.55)
     }
 
-    // Actions (Refresh & Settings) (right) - scaled ~15%
     Row {
       anchors.right: parent.right
       anchors.verticalCenter: parent.verticalCenter
       spacing: Style.space(3)
 
-      // Add feed action
-      Rectangle {
-        width: Style.space(30)
-        height: Style.space(30)
-        radius: Style.space(4)
-        color: addFeedHover.containsMouse ? Qt.rgba(root.contentForeground.r, root.contentForeground.g, root.contentForeground.b, 0.08) : "transparent"
-
-        Text {
-          anchors.centerIn: parent
-          text: "󰐕"
-          font.family: root.contentFontFamily
-          font.pixelSize: Math.round(Style.font.body * 1.15)
-          color: root.contentForeground
-        }
-
-        MouseArea {
-          id: addFeedHover
-          anchors.fill: parent
-          hoverEnabled: true
-          cursorShape: Qt.PointingHandCursor
-          onClicked: root.addFeedRequested()
-        }
-
-        PanelToolTip {
-          visible: addFeedHover.containsMouse
-          text: "Add feed"
-        }
+      IconButton {
+        icon: "󰚩"
+        iconSize: root.uiFont.icon
+        fontFamily: root.contentFontFamily
+        foreground: root.contentForeground
+        iconColor: (root.store && root.store.isSummarizing) ? Commons.Color.accent : root.contentForeground
+        tip: "AI Summary (S)"
+        onClicked: root.openSummaryRequested()
       }
 
-      // Refresh action
-      Rectangle {
-        width: Style.space(30)
-        height: Style.space(30)
-        radius: Style.space(4)
-        color: refreshHover.containsMouse ? Qt.rgba(root.contentForeground.r, root.contentForeground.g, root.contentForeground.b, 0.08) : "transparent"
+      IconButton {
+        icon: "󰐕"
+        iconSize: root.uiFont.icon
+        fontFamily: root.contentFontFamily
+        foreground: root.contentForeground
+        tip: "Add feed"
+        onClicked: root.addFeedRequested()
+      }
 
-        Text {
-          anchors.centerIn: parent
-          text: "󰑐"
-          font.family: root.contentFontFamily
-          font.pixelSize: Math.round(Style.font.body * 1.15)
-          color: root.isFetching ? Color.accent : root.contentForeground
-          opacity: root.isFetching ? 0.75 : 1.0
-        }
-
-        MouseArea {
-          id: refreshHover
-          anchors.fill: parent
-          hoverEnabled: true
-          cursorShape: Qt.PointingHandCursor
-          onClicked: root.refreshRequested()
-        }
-
-        PanelToolTip {
-          visible: refreshHover.containsMouse
-          text: root.isFetching ? "Refreshing feeds…" : "Refresh feeds (R)"
-        }
+      IconButton {
+        icon: "󰑐"
+        iconSize: root.uiFont.icon
+        fontFamily: root.contentFontFamily
+        foreground: root.contentForeground
+        iconColor: root.isFetching ? Commons.Color.accent : root.contentForeground
+        iconOpacity: root.isFetching ? 0.75 : 1.0
+        tip: root.isFetching ? "Refreshing feeds…" : "Refresh feeds (R)"
+        onClicked: root.refreshRequested()
       }
 
       // Mark all read action (requires a second click/key press to confirm)
-      Rectangle {
+      IconButton {
         width: root.markAllReadConfirming ? Style.space(72) : Style.space(30)
-        height: Style.space(30)
-        radius: Style.space(4)
-        color: root.markAllReadConfirming
-          ? Qt.rgba(Color.accent.r, Color.accent.g, Color.accent.b, 0.18)
-          : (markReadHover.containsMouse ? Qt.rgba(root.contentForeground.r, root.contentForeground.g, root.contentForeground.b, 0.08) : "transparent")
-        border.color: root.markAllReadConfirming ? Color.accent : "transparent"
+        icon: root.markAllReadConfirming ? "Confirm" : "󰄬"
+        iconSize: root.markAllReadConfirming ? root.uiFont.caption : root.uiFont.icon
+        iconBold: root.markAllReadConfirming
+        fontFamily: root.contentFontFamily
+        foreground: root.contentForeground
+        iconColor: root.markAllReadConfirming ? Commons.Color.accent : root.contentForeground
+        baseColor: root.markAllReadConfirming
+          ? Qt.rgba(Commons.Color.accent.r, Commons.Color.accent.g, Commons.Color.accent.b, 0.18)
+          : "transparent"
+        hoverColor: root.markAllReadConfirming
+          ? Qt.rgba(Commons.Color.accent.r, Commons.Color.accent.g, Commons.Color.accent.b, 0.24)
+          : Qt.rgba(root.contentForeground.r, root.contentForeground.g, root.contentForeground.b, 0.08)
+        border.color: root.markAllReadConfirming ? Commons.Color.accent : "transparent"
         border.width: root.markAllReadConfirming ? 1 : 0
-
-        Text {
-          anchors.centerIn: parent
-          text: root.markAllReadConfirming ? "Confirm" : "󰄬"
-          font.family: root.contentFontFamily
-          font.pixelSize: root.markAllReadConfirming ? Style.font.caption : Math.round(Style.font.body * 1.15)
-          font.bold: root.markAllReadConfirming
-          color: root.markAllReadConfirming ? Color.accent : root.contentForeground
-        }
-
-        MouseArea {
-          id: markReadHover
-          anchors.fill: parent
-          hoverEnabled: true
-          cursorShape: Qt.PointingHandCursor
-          onClicked: root.markAllRead()
-        }
-
-        PanelToolTip {
-          visible: markReadHover.containsMouse
-          text: root.markAllReadConfirming ? "Click again to mark all as read" : "Mark all as read (A)"
-        }
+        tip: root.markAllReadConfirming ? "Click again to mark all as read" : "Mark all as read (A)"
+        onClicked: root.markAllRead()
       }
 
-      // Settings action
-      Rectangle {
-        width: Style.space(30)
-        height: Style.space(30)
-        radius: Style.space(4)
-        color: settingsHover.containsMouse ? Qt.rgba(root.contentForeground.r, root.contentForeground.g, root.contentForeground.b, 0.08) : "transparent"
-
-        Text {
-          anchors.centerIn: parent
-          text: "󰒓"
-          font.family: root.contentFontFamily
-          font.pixelSize: Math.round(Style.font.body * 1.15)
-          color: root.contentForeground
-        }
-
-        MouseArea {
-          id: settingsHover
-          anchors.fill: parent
-          hoverEnabled: true
-          cursorShape: Qt.PointingHandCursor
-          onClicked: root.openSettingsRequested()
-        }
-
-        PanelToolTip {
-          visible: settingsHover.containsMouse
-          text: "Settings"
-        }
+      IconButton {
+        icon: "󰒓"
+        iconSize: root.uiFont.icon
+        fontFamily: root.contentFontFamily
+        foreground: root.contentForeground
+        tip: "Settings"
+        onClicked: root.openSettingsRequested()
       }
     }
   }
 
-  // 2. Responsive Toolbar (anchored below header)
+  // 2. Responsive Toolbar
   Item {
     id: toolbarBar
     anchors.top: headerBar.bottom
     anchors.topMargin: Style.space(6)
     anchors.left: parent.left
     anchors.right: parent.right
-    height: Style.space(28)
+    height: Math.max(Style.space(28), root.uiFont.body + Style.space(16))
 
     Row {
       id: toolbarLeft
@@ -398,70 +323,51 @@ Item {
       spacing: Style.space(4)
 
       // Category Drawer Toggle (only if categories exist)
-      Rectangle {
+      IconButton {
         visible: root.hasCategories
         width: Style.space(26)
-        height: Style.space(26)
-        radius: Style.space(4)
-        color: root.drawerOpen
-          ? Qt.rgba(Color.accent.r, Color.accent.g, Color.accent.b, 0.2)
-          : (drawerHover.containsMouse ? Qt.rgba(root.contentForeground.r, root.contentForeground.g, root.contentForeground.b, 0.08) : "transparent")
-        border.color: root.drawerOpen ? Color.accent : Qt.rgba(root.contentForeground.r, root.contentForeground.g, root.contentForeground.b, 0.1)
+        height: Math.max(Style.space(26), root.uiFont.caption + Style.space(14))
+        icon: "󰍜"
+        iconSize: root.uiFont.body
+        fontFamily: root.contentFontFamily
+        foreground: root.contentForeground
+        iconColor: root.drawerOpen ? Commons.Color.accent : root.contentForeground
+        baseColor: root.drawerOpen
+          ? Qt.rgba(Commons.Color.accent.r, Commons.Color.accent.g, Commons.Color.accent.b, 0.2)
+          : "transparent"
+        border.color: root.drawerOpen ? Commons.Color.accent : Qt.rgba(root.contentForeground.r, root.contentForeground.g, root.contentForeground.b, 0.1)
         border.width: 1
-
-        Text {
-          anchors.centerIn: parent
-          text: "󰍜"
-          font.family: root.contentFontFamily
-          font.pixelSize: Style.font.body
-          color: root.drawerOpen ? Color.accent : root.contentForeground
-        }
-
-        MouseArea {
-          id: drawerHover
-          anchors.fill: parent
-          hoverEnabled: true
-          cursorShape: Qt.PointingHandCursor
-          onClicked: root.toggleCategoryDrawer()
-        }
-
-        PanelToolTip {
-          visible: drawerHover.containsMouse
-          text: root.drawerOpen ? "Hide categories (C)" : "Show categories (C)"
-        }
+        tip: root.drawerOpen ? "Hide categories (C)" : "Show categories (C)"
+        onClicked: root.toggleCategoryDrawer()
       }
 
       // Scope Pill Badge
       Rectangle {
         id: scopeBtn
-        height: Style.space(26)
+        height: Math.max(Style.space(26), root.uiFont.caption + Style.space(14))
         width: scopeText.implicitWidth + Style.space(16)
         radius: Style.space(4)
         readonly property bool isCustomCat: root.currentCategory.toLowerCase() !== "all"
         color: isCustomCat
-          ? Qt.rgba(Color.accent.r, Color.accent.g, Color.accent.b, 0.18)
+          ? Qt.rgba(Commons.Color.accent.r, Commons.Color.accent.g, Commons.Color.accent.b, 0.18)
           : (scopeHover.containsMouse ? Qt.rgba(root.contentForeground.r, root.contentForeground.g, root.contentForeground.b, 0.08) : Qt.rgba(root.contentForeground.r, root.contentForeground.g, root.contentForeground.b, 0.04))
         border.color: isCustomCat
-          ? Color.accent
+          ? Commons.Color.accent
           : (scopeHover.containsMouse ? Qt.rgba(root.contentForeground.r, root.contentForeground.g, root.contentForeground.b, 0.18) : Qt.rgba(root.contentForeground.r, root.contentForeground.g, root.contentForeground.b, 0.1))
         border.width: 1
 
-        Behavior on color { ColorAnimation { duration: 80 } }
-        Behavior on border.color { ColorAnimation { duration: 80 } }
+        Behavior on color { ColorAnimation { duration: Style.duration(80) } }
+        Behavior on border.color { ColorAnimation { duration: Style.duration(80) } }
 
-        Row {
+        Text {
+          id: scopeText
           anchors.centerIn: parent
-          spacing: Style.space(4)
-
-          Text {
-            id: scopeText
-            text: root.currentCategory.toLowerCase() === "all" ? "All feeds" : root.currentCategory
-            textFormat: Text.PlainText
-            font.family: root.contentFontFamily
-            font.pixelSize: Style.font.caption
-            font.bold: true
-            color: scopeBtn.isCustomCat ? Color.accent : root.contentForeground
-          }
+          text: root.currentCategory.toLowerCase() === "all" ? "All feeds" : root.currentCategory
+          textFormat: Text.PlainText
+          font.family: root.contentFontFamily
+          font.pixelSize: root.uiFont.caption
+          font.bold: true
+          color: scopeBtn.isCustomCat ? Commons.Color.accent : root.contentForeground
         }
 
         MouseArea {
@@ -478,28 +384,32 @@ Item {
           }
         }
 
-        PanelToolTip {
-          visible: scopeHover.containsMouse && text !== ""
-          text: scopeBtn.isCustomCat ? "Show all feeds" : (root.hasCategories ? "Choose a category" : "")
+        Loader {
+          anchors.fill: parent
+          active: scopeHover.containsMouse && (scopeBtn.isCustomCat || root.hasCategories)
+          sourceComponent: PanelToolTip {
+            visible: scopeHover.containsMouse
+            text: scopeBtn.isCustomCat ? "Show all feeds" : "Choose a category"
+          }
         }
       }
 
       // Unread-Only Toggle Chip
       Rectangle {
         id: unreadBtn
-        height: Style.space(26)
+        height: Math.max(Style.space(26), root.uiFont.caption + Style.space(14))
         width: unreadText.implicitWidth + Style.space(18)
         radius: Style.space(4)
         color: root.unreadOnly
-          ? Qt.rgba(Color.accent.r, Color.accent.g, Color.accent.b, 0.18)
+          ? Qt.rgba(Commons.Color.accent.r, Commons.Color.accent.g, Commons.Color.accent.b, 0.18)
           : (unreadHover.containsMouse ? Qt.rgba(root.contentForeground.r, root.contentForeground.g, root.contentForeground.b, 0.08) : Qt.rgba(root.contentForeground.r, root.contentForeground.g, root.contentForeground.b, 0.04))
         border.color: root.unreadOnly
-          ? Color.accent
+          ? Commons.Color.accent
           : (unreadHover.containsMouse ? Qt.rgba(root.contentForeground.r, root.contentForeground.g, root.contentForeground.b, 0.18) : Qt.rgba(root.contentForeground.r, root.contentForeground.g, root.contentForeground.b, 0.1))
         border.width: 1
 
-        Behavior on color { ColorAnimation { duration: 80 } }
-        Behavior on border.color { ColorAnimation { duration: 80 } }
+        Behavior on color { ColorAnimation { duration: Style.duration(80) } }
+        Behavior on border.color { ColorAnimation { duration: Style.duration(80) } }
 
         Row {
           anchors.centerIn: parent
@@ -510,16 +420,17 @@ Item {
             width: Style.space(5)
             height: width
             radius: width / 2
-            color: root.unreadOnly ? Color.accent : Qt.rgba(root.contentForeground.r, root.contentForeground.g, root.contentForeground.b, 0.4)
+            color: root.unreadOnly ? Commons.Color.accent : Qt.rgba(root.contentForeground.r, root.contentForeground.g, root.contentForeground.b, 0.4)
           }
 
           Text {
             id: unreadText
             text: "Unread"
+            textFormat: Text.PlainText
             font.family: root.contentFontFamily
-            font.pixelSize: Style.font.caption
+            font.pixelSize: root.uiFont.caption
             font.bold: true
-            color: root.unreadOnly ? Color.accent : root.contentForeground
+            color: root.unreadOnly ? Commons.Color.accent : root.contentForeground
           }
         }
 
@@ -531,29 +442,32 @@ Item {
           onClicked: root.unreadOnly = !root.unreadOnly
         }
 
-        PanelToolTip {
-          visible: unreadHover.containsMouse
-          text: root.unreadOnly ? "Show all articles" : "Show unread only"
+        Loader {
+          anchors.fill: parent
+          active: unreadHover.containsMouse
+          sourceComponent: PanelToolTip {
+            visible: unreadHover.containsMouse
+            text: root.unreadOnly ? "Show all articles" : "Show unread only"
+          }
         }
       }
     }
 
-    // Search Field (reclaims remaining width up to parent.right)
     SearchField {
       id: searchField
       anchors.left: toolbarLeft.right
       anchors.leftMargin: Style.space(6)
       anchors.right: parent.right
-      anchors.rightMargin: 0
       anchors.verticalCenter: parent.verticalCenter
       contentForeground: root.contentForeground
       contentFontFamily: root.contentFontFamily
+      uiFont: root.uiFont
       onTextChanged: root.searchQuery = text
       onCleared: root.searchQuery = ""
     }
   }
 
-  // 3. Main Content Area (Drawer + Articles filling remaining height)
+  // 3. Main Content Area (Drawer + Articles)
   Item {
     id: mainContentArea
     anchors.top: toolbarBar.bottom
@@ -563,7 +477,6 @@ Item {
     anchors.left: parent.left
     anchors.right: parent.right
 
-    // Category Drawer
     CategoryDrawer {
       id: catDrawer
       anchors.top: parent.top
@@ -574,13 +487,11 @@ Item {
       selectedCategory: root.currentCategory
       contentForeground: root.contentForeground
       contentFontFamily: root.contentFontFamily
-      onCategorySelected: function(catId) {
-        root.currentCategory = catId
-      }
+      uiFont: root.uiFont
+      onCategorySelected: function(catId) { root.currentCategory = catId }
       onCloseRequested: root.drawerOpen = false
     }
 
-    // Article List Container
     Item {
       anchors.top: parent.top
       anchors.bottom: parent.bottom
@@ -588,7 +499,6 @@ Item {
       anchors.leftMargin: (catDrawer.width > 0) ? Style.space(8) : 0
       anchors.right: parent.right
 
-      // Empty state message
       Column {
         anchors.centerIn: parent
         spacing: Style.space(8)
@@ -597,8 +507,9 @@ Item {
         Text {
           anchors.horizontalCenter: parent.horizontalCenter
           text: (root.subscriptions || []).length === 0 ? "󰑫" : (root.isFetching ? "󰑐" : "󰄬")
+          textFormat: Text.PlainText
           font.family: root.contentFontFamily
-          font.pixelSize: Style.font.title
+          font.pixelSize: root.uiFont.title
           color: Qt.rgba(root.contentForeground.r, root.contentForeground.g, root.contentForeground.b, 0.3)
         }
 
@@ -607,29 +518,26 @@ Item {
           text: {
             if ((root.subscriptions || []).length === 0) return root.emptyCopy
             if (root.isFetching && root.items.length === 0) {
-              if (root.totalFeeds > 0) {
-                return "Loading feeds… " + root.completedFeeds + " / " + root.totalFeeds
-              }
-              return "Loading feeds…"
+              return root.totalFeeds > 0
+                ? ("Loading feeds… " + root.completedFeeds + " / " + root.totalFeeds)
+                : "Loading feeds…"
             }
             if (root.searchQuery) return "No articles match \"" + root.searchQuery + "\""
             if (root.unreadOnly) return "All caught up! No unread articles"
             if (root.isFetching) {
-              if (root.totalFeeds > 0) {
-                return "Loading feeds… " + root.completedFeeds + " / " + root.totalFeeds
-              }
-              return "Loading feeds…"
+              return root.totalFeeds > 0
+                ? ("Loading feeds… " + root.completedFeeds + " / " + root.totalFeeds)
+                : "Loading feeds…"
             }
             return "No articles in this category"
           }
           textFormat: Text.PlainText
           font.family: root.contentFontFamily
-          font.pixelSize: Style.font.body
+          font.pixelSize: root.uiFont.body
           color: Qt.rgba(root.contentForeground.r, root.contentForeground.g, root.contentForeground.b, 0.5)
         }
       }
 
-      // Articles ListView (fills available container height)
       ListView {
         id: articleListView
         anchors.fill: parent
@@ -645,6 +553,7 @@ Item {
           categoryName: modelData.category || root.feedCategoryMap[modelData.feedUrl] || ""
           contentForeground: root.contentForeground
           contentFontFamily: root.contentFontFamily
+          uiFont: root.uiFont
 
           onActivated: root.activateItem(modelData)
           onOpenExternal: root.openExternalItem(modelData)
@@ -654,13 +563,13 @@ Item {
     }
   }
 
-  // 4. Footer Pagination & Status (anchored at bottom)
+  // 4. Footer Pagination & Status
   Item {
     id: footerBar
     anchors.bottom: parent.bottom
     anchors.left: parent.left
     anchors.right: parent.right
-    height: Style.space(22)
+    height: Math.max(Style.space(22), root.uiFont.caption + Style.space(10))
 
     Text {
       anchors.left: parent.left
@@ -670,8 +579,8 @@ Item {
       elide: Text.ElideRight
       textFormat: Text.PlainText
       text: {
-        var start = root.currentPage * root.itemsPerPage + 1
-        var end = Math.min(root.totalFilteredCount, (root.currentPage + 1) * root.itemsPerPage)
+        var start = root.effectivePage * root.itemsPerPage + 1
+        var end = Math.min(root.totalFilteredCount, (root.effectivePage + 1) * root.itemsPerPage)
         if (root.isFetching && root.totalFeeds > 0) {
           if (root.totalFilteredCount === 0) {
             return "Loading feeds… " + root.completedFeeds + " / " + root.totalFeeds
@@ -682,11 +591,10 @@ Item {
         return "Showing " + start + "-" + end + " of " + root.totalFilteredCount
       }
       font.family: root.contentFontFamily
-      font.pixelSize: Style.font.caption
+      font.pixelSize: root.uiFont.caption
       color: Qt.rgba(root.contentForeground.r, root.contentForeground.g, root.contentForeground.b, 0.4)
     }
 
-    // Pagination controls (Prev / Page Indicator / Next)
     Row {
       id: paginationRow
       visible: root.totalPages > 1
@@ -694,81 +602,45 @@ Item {
       anchors.verticalCenter: parent.verticalCenter
       spacing: Style.space(4)
 
-      Rectangle {
+      IconButton {
         width: Style.space(22)
         height: Style.space(22)
-        radius: Style.space(4)
-        color: prevMouse.containsMouse && root.currentPage > 0 ? Qt.rgba(root.contentForeground.r, root.contentForeground.g, root.contentForeground.b, 0.08) : "transparent"
-        opacity: root.currentPage > 0 ? 1.0 : 0.3
-
-        Text {
-          anchors.centerIn: parent
-          text: "󰅁"
-          font.family: root.contentFontFamily
-          font.pixelSize: Style.font.caption
-          color: root.contentForeground
-        }
-
-        MouseArea {
-          id: prevMouse
-          anchors.fill: parent
-          hoverEnabled: true
-          cursorShape: root.currentPage > 0 ? Qt.PointingHandCursor : Qt.ArrowCursor
-          onClicked: {
-            if (root.currentPage > 0) {
-              root.currentPage--
-              root.selectedIndex = 0
-            }
-          }
-        }
-
-        PanelToolTip {
-          visible: prevMouse.containsMouse && text !== ""
-          text: root.currentPage > 0 ? "Previous page" : ""
+        icon: "󰅁"
+        iconSize: root.uiFont.caption
+        fontFamily: root.contentFontFamily
+        foreground: root.contentForeground
+        active: root.effectivePage > 0
+        opacity: active ? 1.0 : 0.3
+        tip: active ? "Previous page" : ""
+        onClicked: {
+          root.currentPage = root.effectivePage - 1
+          root.selectedIndex = 0
         }
       }
 
       Text {
         anchors.verticalCenter: parent.verticalCenter
-        text: (root.currentPage + 1) + " / " + root.totalPages
+        text: (root.effectivePage + 1) + " / " + root.totalPages
         textFormat: Text.PlainText
         font.family: root.contentFontFamily
-        font.pixelSize: Style.font.caption
+        font.pixelSize: root.uiFont.caption
         font.bold: true
         color: Qt.rgba(root.contentForeground.r, root.contentForeground.g, root.contentForeground.b, 0.6)
       }
 
-      Rectangle {
+      IconButton {
         width: Style.space(22)
         height: Style.space(22)
-        radius: Style.space(4)
-        color: nextMouse.containsMouse && root.currentPage < root.totalPages - 1 ? Qt.rgba(root.contentForeground.r, root.contentForeground.g, root.contentForeground.b, 0.08) : "transparent"
-        opacity: root.currentPage < root.totalPages - 1 ? 1.0 : 0.3
-
-        Text {
-          anchors.centerIn: parent
-          text: "󰅂"
-          font.family: root.contentFontFamily
-          font.pixelSize: Style.font.caption
-          color: root.contentForeground
-        }
-
-        MouseArea {
-          id: nextMouse
-          anchors.fill: parent
-          hoverEnabled: true
-          cursorShape: root.currentPage < root.totalPages - 1 ? Qt.PointingHandCursor : Qt.ArrowCursor
-          onClicked: {
-            if (root.currentPage < root.totalPages - 1) {
-              root.currentPage++
-              root.selectedIndex = 0
-            }
-          }
-        }
-
-        PanelToolTip {
-          visible: nextMouse.containsMouse && text !== ""
-          text: root.currentPage < root.totalPages - 1 ? "Next page" : ""
+        icon: "󰅂"
+        iconSize: root.uiFont.caption
+        fontFamily: root.contentFontFamily
+        foreground: root.contentForeground
+        active: root.effectivePage < root.totalPages - 1
+        opacity: active ? 1.0 : 0.3
+        tip: active ? "Next page" : ""
+        onClicked: {
+          root.currentPage = root.effectivePage + 1
+          root.selectedIndex = 0
         }
       }
     }
@@ -785,6 +657,7 @@ Item {
     fetchStatus: root.openedArticle && root.articleFetchIdentity === Model.itemIdentity(root.openedArticle) ? root.articleFetchStatus : ""
     readerFontSize: root.readerFontSize
     readerLineHeight: root.readerLineHeight
+    uiFont: root.uiFont
     zenMode: root.articleZenMode
     hasPrevUnread: root.prevUnreadArticle !== null
     hasNextUnread: root.nextUnreadArticle !== null
