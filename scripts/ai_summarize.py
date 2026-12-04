@@ -40,8 +40,14 @@ def validate_model(raw: str) -> str:
 #   claude  --restricted (no Bash/code tools, no WebFetch, ignores user/project
 #           settings) + --strict-mcp-config (no MCP servers) + --tools "" (names
 #           no tool, so WebFetch stays off too).
-#   codex   exec --sandbox read-only: model-run commands cannot write or reach
-#           the network, so feed text cannot drive a write or an exfiltration.
+#   codex   exec --sandbox read-only (model-run commands cannot write or reach
+#           the network, so feed text cannot drive a write or an exfiltration)
+#           + --ignore-user-config (do not load $CODEX_HOME/config.toml, so no
+#           user-configured MCP servers are inherited) + --ignore-rules (skip
+#           user/project execpolicy). codex exec has no flag that removes its
+#           shell tool, so it is confined rather than removed: read-only, no
+#           network, no MCP, run in an empty temp directory. claude and
+#           opencode below are the fully tool-free paths.
 #   opencode  a deny-all opencode.json written into the sandbox cwd blocks the
 #           edit, bash, and webfetch tools, and --auto is never passed, so no
 #           gated tool is auto-approved in this non-interactive run.
@@ -69,6 +75,8 @@ def build_command(provider: str, model: str, out_path: str, prompt_copy_path: st
             "exec",
             "--sandbox",
             "read-only",
+            "--ignore-user-config",
+            "--ignore-rules",
             "--skip-git-repo-check",
             "--ephemeral",
             "-o",

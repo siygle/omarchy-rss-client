@@ -17,6 +17,16 @@ const GLOB_URLS = [
   "https://evil.example/x?page=[0-9999]",
 ];
 
+// A name host is only fetched after the caller resolves it and passes a
+// validated public pin; these builder tests supply a representative one.
+function pinFor(url) {
+  const hp = Model.urlHostPort(url);
+  if (!hp || hp.literal) return undefined;
+  return hp.host + ":" + hp.port + ":93.184.216.34";
+}
+function feedCmd(url) { return Model.feedFetchCommand(url, pinFor(url)); }
+function articleCmd(url) { return Model.articleFetchCommand(url, pinFor(url)); }
+
 function assertSingleUnglobbedUrl(command, url) {
   assert.equal(command[0], "curl");
   assert.equal(command[1], "-q", "-q must be the first argument so ~/.curlrc is ignored");
@@ -34,10 +44,10 @@ function assertSingleUnglobbedUrl(command, url) {
 
 for (const url of GLOB_URLS) {
   test(`feed fetch disables globbing for ${url}`, () => {
-    assertSingleUnglobbedUrl(Model.feedFetchCommand(url), url);
+    assertSingleUnglobbedUrl(feedCmd(url), url);
   });
   test(`article fetch disables globbing for ${url}`, () => {
-    assertSingleUnglobbedUrl(Model.articleFetchCommand(url), url);
+    assertSingleUnglobbedUrl(articleCmd(url), url);
   });
 }
 
@@ -45,11 +55,11 @@ test("glob-shaped hrefs are still discovered, but fetched as one literal URL", (
   const html = `<link rel="alternate" type="application/rss+xml" href="/feed[1-100000].xml">`;
   const [found] = Model.discoverFeedUrls(html, "https://evil.example/blog");
   assert.equal(found, "https://evil.example/feed[1-100000].xml");
-  assertSingleUnglobbedUrl(Model.feedFetchCommand(found), found);
+  assertSingleUnglobbedUrl(feedCmd(found), found);
 });
 
 test("feed fetch reports content type and redirect target, follows no redirect, and limits", () => {
-  const command = Model.feedFetchCommand("https://example.com/feed.xml");
+  const command = feedCmd("https://example.com/feed.xml");
   assert.equal(command[command.indexOf("-w") + 1], "\n__OMARCHY_LOC__:%{redirect_url}\n__OMARCHY_CT__:%{content_type}");
   assert.equal(command[command.indexOf("--max-filesize") + 1], String(Model.maxFeedBytes()));
   assert.equal(command[command.indexOf("--proto") + 1], "=https");
@@ -61,13 +71,13 @@ test("feed fetch reports content type and redirect target, follows no redirect, 
 });
 
 test("article fetch reports the redirect target but no content type", () => {
-  const command = Model.articleFetchCommand("https://example.com/post");
+  const command = articleCmd("https://example.com/post");
   assert.equal(command[command.indexOf("-w") + 1], "\n__OMARCHY_LOC__:%{redirect_url}");
   assert.equal(command[command.indexOf("--max-redirs") + 1], "0");
 });
 
 test("article fetch uses the 1 MiB limit and no content-type marker", () => {
-  const command = Model.articleFetchCommand("https://example.com/post");
+  const command = articleCmd("https://example.com/post");
   assert.equal(command[command.indexOf("--max-filesize") + 1], String(Model.MAX_ARTICLE_BYTES));
   assert.ok(!command.includes("\n__OMARCHY_CT__:%{content_type}"));
   assert.ok(!command.some((a) => String(a).includes("%{content_type}")));
@@ -130,4 +140,66 @@ test("splitFetchedBody separates body, content type and redirect target", () => 
   assert.equal(articleRedirect.body, "partial page");
   assert.equal(articleRedirect.contentType, "");
   assert.equal(articleRedirect.redirectUrl, "https://cdn.example/a");
+});
+
+// Marketplace review (16508, round 2): a name host was still resolved by curl
+// without checking the address, so a public-looking name pointing at a private
+// address could be reached. A name host is now resolved up front (getent), every
+// address is checked with isPublicHost, and curl is pinned (--resolve) to the
+// validated addresses with no DNS of its own.
+test("urlHostPort splits host, port and IP-literal flag", () => {
+  assert.deepEqual(Model.urlHostPort("https://example.com/feed.xml"), { host: "example.com", port: "443", literal: false });
+  assert.deepEqual(Model.urlHostPort("https://example.com:8443/x"), { host: "example.com", port: "8443", literal: false });
+  assert.deepEqual(Model.urlHostPort("https://1.2.3.4/x"), { host: "1.2.3.4", port: "443", literal: true });
+  assert.deepEqual(Model.urlHostPort("https://[2606:4700::1111]:8443/x"), { host: "[2606:4700::1111]", port: "8443", literal: true });
+  assert.equal(Model.urlHostPort("https://example.com:0/x"), null);
+  assert.equal(Model.urlHostPort("http://example.com/x"), null);
+});
+
+test("isIpLiteralHost recognizes v4, bracketed and bare v6 literals, not names", () => {
+  for (const h of ["1.2.3.4", "[::1]", "2606:4700::1111"]) assert.equal(Model.isIpLiteralHost(h), true, h);
+  for (const h of ["example.com", "localhost", ""]) assert.equal(Model.isIpLiteralHost(h), false, h);
+});
+
+test("resolveCommand resolves through getent, not curl, and strips v6 brackets", () => {
+  assert.deepEqual(Model.resolveCommand("example.com"), ["getent", "ahosts", "example.com"]);
+  assert.deepEqual(Model.resolveCommand("[2606:4700::1111]"), ["getent", "ahosts", "2606:4700::1111"]);
+});
+
+test("parseResolvedAddresses keeps the distinct address tokens from getent output", () => {
+  const out = `2606:4700:4700::1111 STREAM one.one.one.one\n2606:4700:4700::1111 DGRAM\n1.1.1.1         STREAM\n1.1.1.1         DGRAM\n1.0.0.1         RAW\n`;
+  assert.deepEqual(Model.parseResolvedAddresses(out), ["2606:4700:4700::1111", "1.1.1.1", "1.0.0.1"]);
+  assert.deepEqual(Model.parseResolvedAddresses(""), []);
+});
+
+test("publicResolvePin pins only when every resolved address is public, else fails closed", () => {
+  const out = "93.184.216.34 STREAM example.com\n93.184.216.34 DGRAM\n";
+  assert.equal(Model.publicResolvePin("https://example.com/feed.xml", 0, out), "example.com:443:93.184.216.34");
+  // Any non-public address in the set refuses the whole host (DNS rebinding / split result).
+  assert.equal(Model.publicResolvePin("https://example.com/feed.xml", 0, out + "10.0.0.5 STREAM\n"), "");
+  assert.equal(Model.publicResolvePin("https://example.com/feed.xml", 0, "169.254.169.254 STREAM\n"), "");
+  // getent failure (NXDOMAIN) or empty output fails closed.
+  assert.equal(Model.publicResolvePin("https://example.com/feed.xml", 2, ""), "");
+  assert.equal(Model.publicResolvePin("https://example.com/feed.xml", 0, ""), "");
+  // An IP-literal host needs no pin (curl does no DNS).
+  assert.equal(Model.publicResolvePin("https://1.1.1.1/feed", 0, ""), "");
+  // Explicit non-default port is carried into the pin.
+  assert.equal(Model.publicResolvePin("https://example.com:8443/x", 0, out), "example.com:8443:93.184.216.34");
+});
+
+test("a name host needs a pin; the pin reaches curl as --resolve and curl still does no DNS", () => {
+  // Without a pin a name host produces no command, so an unresolved or private
+  // name can never fall through to a curl-side lookup.
+  assert.deepEqual(Model.feedFetchCommand("https://example.com/feed.xml"), []);
+  assert.deepEqual(Model.articleFetchCommand("https://example.com/post"), []);
+  // With a pin, curl is told the exact addresses via --resolve and the URL is last.
+  const pin = "example.com:443:93.184.216.34";
+  const command = Model.feedFetchCommand("https://example.com/feed.xml", pin);
+  const r = command.indexOf("--resolve");
+  assert.ok(r !== -1 && command[r + 1] === pin, "pin is passed through --resolve");
+  assert.equal(command[command.length - 2], "--url");
+  assert.ok(!command.includes("-L") && !command.includes("--location"), "curl never follows redirects");
+  // An IP-literal host is fetched directly, no pin required.
+  const literal = Model.feedFetchCommand("https://1.1.1.1/feed");
+  assert.ok(literal.length > 0 && !literal.includes("--resolve"));
 });

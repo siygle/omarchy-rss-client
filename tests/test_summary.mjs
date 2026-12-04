@@ -180,9 +180,12 @@ test("ai_summarize.py builds a tools-disabled command for every provider", () =>
 
   const codex = printCommand("codex");
   const sandbox = codex.argv.indexOf("--sandbox");
-  assert.ok(sandbox !== -1 && codex.argv[sandbox + 1] === "read-only", "codex sandbox is read-only");
+  assert.ok(sandbox !== -1 && codex.argv[sandbox + 1] === "read-only", "codex sandbox is read-only (no writes, no network)");
   assert.ok(!codex.argv.includes("workspace-write") && !codex.argv.includes("danger-full-access"));
   assert.ok(!codex.argv.includes("--search"), "codex has no web-search tool");
+  // Inherited MCP servers and execpolicy are dropped for the untrusted session.
+  assert.ok(codex.argv.includes("--ignore-user-config"), "codex does not load user config/MCP");
+  assert.ok(codex.argv.includes("--ignore-rules"), "codex skips user/project execpolicy");
   assert.equal(codex.autoApprove, false);
 
   const opencode = printCommand("opencode");

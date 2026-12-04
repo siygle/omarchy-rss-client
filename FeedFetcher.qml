@@ -22,19 +22,54 @@ Item {
   signal articlesUpdated(var nextArticles)
   signal batchFinished(var finalArticles)
 
+  // Fetches one feed URL in two phases: it first resolves the host with
+  // `getent` and checks every address with isPublicHost, then fetches with
+  // curl pinned (`--resolve`) to exactly those addresses, so curl performs no
+  // DNS of its own. A host that fails to resolve or resolves to any
+  // non-public address fails the fetch. An IP-literal host skips the resolve
+  // phase (already validated, no DNS happens).
   component FeedWorker: Process {
     id: worker
     property var onDone: null
+    property string phase: ""          // "resolve" | "fetch"
+    property string fetchUrl: ""
     stdout: StdioCollector {
       id: outCollector
       waitForEnd: true
     }
-    onExited: function(exitCode) {
+
+    function begin(url, doneCb) {
+      worker.onDone = doneCb
+      worker.fetchUrl = url
+      var hp = Model.urlHostPort(url)
+      if (!hp) { worker._finish(1, ""); return }
+      if (hp.literal) {
+        worker.phase = "fetch"
+        worker.command = Model.feedFetchCommand(url)
+      } else {
+        worker.phase = "resolve"
+        worker.command = Model.resolveCommand(hp.host)
+      }
+      worker.running = true
+    }
+
+    function _finish(code, out) {
       var done = worker.onDone
       worker.onDone = null
-      if (typeof done === "function") {
-        done(null, { exitCode: exitCode, rawOutput: outCollector.text })
+      worker.phase = ""
+      if (typeof done === "function") done(null, { exitCode: code, rawOutput: out })
+    }
+
+    onExited: function(exitCode) {
+      if (worker.phase === "resolve") {
+        var pin = Model.publicResolvePin(worker.fetchUrl, exitCode, outCollector.text)
+        if (pin === "") { worker._finish(1, ""); return }
+        worker.phase = "fetch"
+        worker.command = Model.feedFetchCommand(worker.fetchUrl, pin)
+        worker.running = true
+        return
       }
+      worker._finish(exitCode, outCollector.text)
     }
   }
 
@@ -60,14 +95,11 @@ Item {
             break
           }
         }
-        var cmd = entry ? Model.feedFetchCommand(entry.url) : []
-        if (!worker || !cmd.length) {
+        if (!worker || !entry || !Model.isHttpsUrl(entry.url)) {
           done(null, { exitCode: 1, rawOutput: "" })
           return
         }
-        worker.onDone = done
-        worker.command = cmd
-        worker.running = true
+        worker.begin(entry.url, done)
       },
       onProgress: function(status) {
         root.isFetching = status.isFetching
@@ -106,16 +138,15 @@ Item {
     var url = Model.activateUrl(item)
     var identity = Model.itemIdentity(item)
     if (!url || !identity) return
-    var command = Model.articleFetchCommand(url)
     root.articleFetchIdentity = identity
-    if (!command.length) {
+    if (!Model.isHttpsUrl(url) || !Model.urlHostPort(url)) {
       root.pendingArticleFetch = null
       root.articleFetchStatus = "error"
       return
     }
     if (articleFetchProcess.running) {
       if (articleFetchProcess.currentIdentity === identity) return
-      root.pendingArticleFetch = { identity: identity, command: command }
+      root.pendingArticleFetch = { identity: identity, url: url }
       root.articleFetchStatus = "loading"
       articleFetchProcess.running = false
       return
@@ -124,13 +155,33 @@ Item {
     root.articleFetchStatus = "loading"
     articleFetchProcess.currentIdentity = identity
     articleFetchProcess.redirectHops = 0
-    articleFetchProcess.command = command
+    root._startArticleUrl(url)
+  }
+
+  // Starts one article URL on articleFetchProcess, resolving its host first
+  // (getent + isPublicHost) and pinning curl to the validated addresses, like
+  // the feed workers. An IP-literal host fetches directly. Returns false when
+  // the URL cannot be fetched at all.
+  function _startArticleUrl(url) {
+    var hp = Model.urlHostPort(url)
+    if (!hp) return false
+    articleFetchProcess.fetchUrl = url
+    if (hp.literal) {
+      articleFetchProcess.phase = "fetch"
+      articleFetchProcess.command = Model.articleFetchCommand(url)
+    } else {
+      articleFetchProcess.phase = "resolve"
+      articleFetchProcess.command = Model.resolveCommand(hp.host)
+    }
     articleFetchProcess.running = true
+    return true
   }
 
   Process {
     id: articleFetchProcess
     property string currentIdentity: ""
+    property string phase: ""          // "resolve" | "fetch"
+    property string fetchUrl: ""
     // Validated redirect hops taken for the article now being fetched.
     property int redirectHops: 0
     stdout: StdioCollector { id: articleFetchStdout; waitForEnd: true }
@@ -143,23 +194,34 @@ Item {
         root.articleFetchStatus = "loading"
         articleFetchProcess.currentIdentity = nextReq.identity
         articleFetchProcess.redirectHops = 0
-        articleFetchProcess.command = nextReq.command
+        if (!root._startArticleUrl(nextReq.url)) {
+          root.articleFetchStatus = "error"
+          root.articleFetchIdentity = nextReq.identity
+        }
+        return
+      }
+      if (articleFetchProcess.phase === "resolve") {
+        // Host resolved; pin curl to the validated public addresses, or fail.
+        var pin = Model.publicResolvePin(articleFetchProcess.fetchUrl, exitCode, articleFetchStdout.text)
+        if (pin === "") {
+          root.articleFetchStatus = "error"
+          root.articleFetchIdentity = articleFetchProcess.currentIdentity
+          return
+        }
+        articleFetchProcess.phase = "fetch"
+        articleFetchProcess.command = Model.articleFetchCommand(articleFetchProcess.fetchUrl, pin)
         articleFetchProcess.running = true
         return
       }
       if (exitCode === 0) {
-        // curl did not follow redirects; re-check the target host and fetch it
-        // as a new bounded hop so no redirect reaches a private address.
+        // curl did not follow redirects; re-check and re-resolve the target as
+        // a new bounded hop so no redirect reaches a private address.
         var split = Model.splitFetchedBody(articleFetchStdout.text)
         if (split.redirectUrl) {
           var hops = articleFetchProcess.redirectHops + 1
-          var redirectCmd = (Model.isHttpsUrl(split.redirectUrl) && hops <= Model.MAX_REDIRECT_HOPS)
-            ? Model.articleFetchCommand(split.redirectUrl) : []
-          if (redirectCmd.length) {
+          if (Model.isHttpsUrl(split.redirectUrl) && hops <= Model.MAX_REDIRECT_HOPS && Model.urlHostPort(split.redirectUrl)) {
             articleFetchProcess.redirectHops = hops
-            articleFetchProcess.command = redirectCmd
-            articleFetchProcess.running = true
-            return
+            if (root._startArticleUrl(split.redirectUrl)) return
           }
           root.articleFetchStatus = "error"
           root.articleFetchIdentity = articleFetchProcess.currentIdentity
