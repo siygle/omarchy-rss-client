@@ -23,18 +23,18 @@ The plugin runs inside Omarchy's long-lived `omarchy-shell` (Quickshell / Qt 6 Q
 ### 3. Pure Business Logic (`lib/*.mjs`)
 Standard ES modules natively shared by both Qt 6 QML and Node.js tests (`lib/model.mjs` re-exports the facade):
 - `lib/settings.mjs` — Setting normalizers, pagination, `uiFontSize` / `uiFontMetrics`, `readerFontSize` / `readerLineHeight`, relative time, reading-time estimation.
-- `lib/url.mjs` — HTTPS-only URL validation, secret query/userinfo rejection, log redaction, and guarded `curl` argv builders (`-q --globoff --proto =https --max-filesize`).
+- `lib/url.mjs` — Public-HTTPS URL validation (`isHttpsUrl` rejects non-HTTPS, userinfo, secret query params, and, via `isPublicHost`, private/loopback/link-local/metadata/reserved IP literals and non-public hostnames such as `localhost`, single-label names, and `.local`/`.internal` suffixes), log redaction, and guarded `curl` argv builders (`-q --globoff --proto =https --max-redirs 0 --max-filesize`). Redirects are never auto-followed; the target is reported as `%{redirect_url}` and re-validated per hop (`MAX_REDIRECT_HOPS`).
 - `lib/scanner.mjs` — Linear-time XML/HTML tag scanning (ReDoS-safe), CDATA stripping, numeric/named entity decoding, and paragraph-preserving HTML stripping.
 - `lib/feed_parser.mjs` — RSS 2.0 (`<content:encoded>`, `<dc:creator>`, `<author>`), Atom 1.0, HTML feed autodiscovery, and readability text extraction.
 - `lib/opml.mjs` — Bounded OPML parser/generator and subscription/category CRUD.
 - `lib/articles.mjs` — Article merging, deduplication, retention pruning, single-pass category stats, `pruneReadIdentities`, LRU article cache, and `state.json` serialization.
-- `lib/scheduler.mjs` — Unified bounded-concurrency fetch scheduler with one-hop HTML discovery and refresh coalescing.
+- `lib/scheduler.mjs` — Unified bounded-concurrency fetch scheduler with one-hop HTML discovery, per-hop validated redirect following (`MAX_REDIRECT_HOPS`), and refresh coalescing.
 - `lib/summary.mjs` — Target selection (`unread`, `feed`, `author`, `dateRange`), feed/author aggregation, and prompt builder with `<untrusted_articles>` boundaries.
 
 ### 4. Helper Scripts (`scripts/*.py`)
 - `scripts/read_opml.py` — Validates regular files (<= 5 MiB) before streaming OPML bytes to stdout.
 - `scripts/opml_save_dialog.py` — Invokes `org.freedesktop.portal.FileChooser.SaveFile` over D-Bus.
-- `scripts/ai_summarize.py` — Runs `claude`, `codex`, or `opencode` in an empty temporary directory with prompt delivery via stdin / temp file, timeout enforcement, and bounded output.
+- `scripts/ai_summarize.py` — Runs `claude`, `codex`, or `opencode` in an empty temporary directory with prompt delivery via stdin / temp file, timeout enforcement, and bounded output. The digest carries untrusted feed text, so each provider runs on a tools-disabled path: `claude --restricted --strict-mcp-config --tools ""` (no Bash/code/WebFetch tools, no MCP, no user/project settings); `codex exec --sandbox read-only` (model commands cannot write or reach the network); and for `opencode` a deny-all `opencode.json` (edit/bash/webfetch denied) written into the sandbox cwd, never passing `--auto`. `--print-command` reports the exact invocation for tests without executing a CLI.
 
 ## State Storage & Bounds
 

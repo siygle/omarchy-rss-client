@@ -34,12 +34,25 @@ def validate_model(raw: str) -> str:
     return model
 
 
+# The digest prompt contains untrusted feed text, so the summarization session
+# must have no tools that read local files, run commands, or reach the network.
+# Each provider is invoked on its strongest tools-disabled path:
+#   claude  --restricted (no Bash/code tools, no WebFetch, ignores user/project
+#           settings) + --strict-mcp-config (no MCP servers) + --tools "" (names
+#           no tool, so WebFetch stays off too).
+#   codex   exec --sandbox read-only: model-run commands cannot write or reach
+#           the network, so feed text cannot drive a write or an exfiltration.
+#   opencode  a deny-all opencode.json written into the sandbox cwd blocks the
+#           edit, bash, and webfetch tools, and --auto is never passed, so no
+#           gated tool is auto-approved in this non-interactive run.
 def build_command(provider: str, model: str, out_path: str, prompt_copy_path: str) -> tuple[list[str], bool]:
     """Return (argv, use_stdin)."""
     if provider == "claude":
         cmd = [
             "claude",
             "-p",
+            "--restricted",
+            "--strict-mcp-config",
             "--tools",
             "",
             "--no-session-persistence",
@@ -82,6 +95,23 @@ def build_command(provider: str, model: str, out_path: str, prompt_copy_path: st
     raise ValueError(f"Unsupported provider: {provider}")
 
 
+# opencode has no flag to disable its tools, so a deny-all project config is
+# written into the sandbox working directory (its cwd) before it runs. It
+# denies the mutating and network tools and auto-approves nothing.
+def opencode_sandbox_config() -> dict:
+    return {
+        "$schema": "https://opencode.ai/config.json",
+        "permission": {"edit": "deny", "bash": "deny", "webfetch": "deny"},
+    }
+
+
+def write_provider_sandbox(provider: str, workdir: str) -> None:
+    if provider != "opencode":
+        return
+    with open(os.path.join(workdir, "opencode.json"), "w", encoding="utf-8") as f:
+        json.dump(opencode_sandbox_config(), f)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(add_help=False)
     parser.add_argument("--provider", default="claude")
@@ -89,6 +119,7 @@ def main() -> int:
     parser.add_argument("--model", default="")
     parser.add_argument("--timeout", type=int, default=180)
     parser.add_argument("--check-providers", action="store_true")
+    parser.add_argument("--print-command", action="store_true")
     args, _ = parser.parse_known_args()
 
     if args.check_providers:
@@ -100,6 +131,25 @@ def main() -> int:
     if provider not in ALLOWED_PROVIDERS:
         sys.stderr.write(f"Unsupported AI provider: {provider}\n")
         return 2
+
+    # Report the exact hardened invocation without running any CLI, so the
+    # tools-disabled summarization path can be asserted in tests.
+    if args.print_command:
+        try:
+            model = validate_model(args.model)
+        except ValueError as exc:
+            sys.stderr.write(f"{exc}\n")
+            return 2
+        argv, use_stdin = build_command(provider, model, "<workdir>/last_message.txt", "<workdir>/articles_prompt.txt")
+        sys.stdout.write(json.dumps({
+            "provider": provider,
+            "argv": argv,
+            "useStdin": use_stdin,
+            "autoApprove": "--auto" in argv or "--dangerously-skip-permissions" in argv
+                or "--yolo" in argv or "--dangerously-bypass-approvals-and-sandbox" in argv,
+            "sandbox": opencode_sandbox_config() if provider == "opencode" else None,
+        }) + "\n")
+        return 0
 
     if not shutil.which(provider):
         sys.stderr.write(f"CLI '{provider}' was not found in PATH. Install it or switch provider in Settings.\n")
@@ -124,6 +174,7 @@ def main() -> int:
         with open(prompt_copy, "w", encoding="utf-8") as f:
             f.write(prompt_text)
 
+        write_provider_sandbox(provider, workdir)
         cmd, use_stdin = build_command(provider, model, out_path, prompt_copy)
 
         try:

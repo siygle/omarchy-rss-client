@@ -404,3 +404,53 @@ test("createFetchScheduler raw-output mode performs one-hop HTML discovery and s
   assert.ok(batchResult.articles[0].fetchedAtMs > 0);
   assert.equal(batchResult.status.failedFeeds, 0);
 });
+
+// Marketplace review (16508): curl no longer follows redirects. The scheduler
+// re-validates each redirect target and re-fetches only public ones, so a
+// redirect to a private HTTPS address is never reached.
+test("redirects are followed only to validated public hosts, with a hop bound", async () => {
+  const rss = `<?xml version="1.0"?><rss version="2.0"><channel><title>Moved Feed</title>
+    <item><guid>m-1</guid><link>https://feeds.example/p1</link><title>P1</title></item>
+  </channel></rss>`;
+  const fetched = [];
+  const subs = [
+    { url: "https://a.example/feed" },
+    { url: "https://b.example/feed" },
+  ];
+  let batchResult = null;
+
+  await new Promise((resolve) => {
+    const scheduler = Model.createFetchScheduler({
+      maxConcurrent: 2,
+      passEntry: true,
+      subscriptions: subs,
+      maxItemsPerFeed: 10,
+      retentionDays: 30,
+      fetchFn: (entry, done) => {
+        fetched.push(entry.url);
+        setTimeout(() => {
+          if (entry.url === "https://a.example/feed") {
+            // public redirect: must be re-fetched
+            done(null, { exitCode: 0, rawOutput: "\n__OMARCHY_LOC__:https://feeds.example/real\n__OMARCHY_CT__:text/html" });
+          } else if (entry.url === "https://feeds.example/real") {
+            done(null, { exitCode: 0, rawOutput: rss + "\n__OMARCHY_CT__:application/rss+xml" });
+          } else if (entry.url === "https://b.example/feed") {
+            // redirect to a private address: must NOT be re-fetched
+            done(null, { exitCode: 0, rawOutput: "\n__OMARCHY_LOC__:https://169.254.169.254/latest\n__OMARCHY_CT__:text/html" });
+          } else {
+            done(null, { exitCode: 0, rawOutput: "\n__OMARCHY_LOC__:\n__OMARCHY_CT__:text/html" });
+          }
+        }, 5);
+      },
+      onBatchComplete: (articles, status) => { batchResult = { articles, status }; resolve(); }
+    });
+    scheduler.start(["https://a.example/feed", "https://b.example/feed"]);
+  });
+
+  assert.ok(fetched.includes("https://feeds.example/real"), "public redirect target was fetched");
+  assert.ok(!fetched.some((u) => u.includes("169.254.169.254")), "private redirect target was never fetched");
+  assert.equal(batchResult.articles.length, 1);
+  assert.equal(batchResult.articles[0].feedName, "Moved Feed");
+  // a.example resolved via its redirect; b.example's private redirect failed.
+  assert.equal(batchResult.status.failedFeeds, 1);
+});

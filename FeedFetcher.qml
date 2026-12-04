@@ -123,6 +123,7 @@ Item {
     root.pendingArticleFetch = null
     root.articleFetchStatus = "loading"
     articleFetchProcess.currentIdentity = identity
+    articleFetchProcess.redirectHops = 0
     articleFetchProcess.command = command
     articleFetchProcess.running = true
   }
@@ -130,6 +131,8 @@ Item {
   Process {
     id: articleFetchProcess
     property string currentIdentity: ""
+    // Validated redirect hops taken for the article now being fetched.
+    property int redirectHops: 0
     stdout: StdioCollector { id: articleFetchStdout; waitForEnd: true }
     stderr: StdioCollector { id: articleFetchStderr; waitForEnd: true }
     onExited: function(exitCode) {
@@ -139,12 +142,30 @@ Item {
         root.articleFetchIdentity = nextReq.identity
         root.articleFetchStatus = "loading"
         articleFetchProcess.currentIdentity = nextReq.identity
+        articleFetchProcess.redirectHops = 0
         articleFetchProcess.command = nextReq.command
         articleFetchProcess.running = true
         return
       }
       if (exitCode === 0) {
-        var text = Model.extractReadableText(articleFetchStdout.text)
+        // curl did not follow redirects; re-check the target host and fetch it
+        // as a new bounded hop so no redirect reaches a private address.
+        var split = Model.splitFetchedBody(articleFetchStdout.text)
+        if (split.redirectUrl) {
+          var hops = articleFetchProcess.redirectHops + 1
+          var redirectCmd = (Model.isHttpsUrl(split.redirectUrl) && hops <= Model.MAX_REDIRECT_HOPS)
+            ? Model.articleFetchCommand(split.redirectUrl) : []
+          if (redirectCmd.length) {
+            articleFetchProcess.redirectHops = hops
+            articleFetchProcess.command = redirectCmd
+            articleFetchProcess.running = true
+            return
+          }
+          root.articleFetchStatus = "error"
+          root.articleFetchIdentity = articleFetchProcess.currentIdentity
+          return
+        }
+        var text = Model.extractReadableText(split.body)
         if (text) {
           var updatedCache = Model.putArticleContent(
             root.articleContentMap,

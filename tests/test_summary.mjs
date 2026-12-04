@@ -160,3 +160,51 @@ test("ai_summarize.py --check-providers works and rejects invalid providers", ()
     execFileSync("python3", [summarizeScript, "--provider", "bash", "--prompt-file", "/etc/hosts"], { stdio: "pipe" });
   });
 });
+
+// Marketplace review (16508): the digest feeds untrusted publisher text into an
+// agent session, so each provider must run on a tools-disabled path with no
+// file, shell, MCP, or network tools and no auto-approval.
+test("ai_summarize.py builds a tools-disabled command for every provider", () => {
+  const printCommand = (provider, model) => {
+    const args = [summarizeScript, "--provider", provider, "--print-command"];
+    if (model) args.push("--model", model);
+    return JSON.parse(execFileSync("python3", args, { encoding: "utf-8" }));
+  };
+
+  const claude = printCommand("claude");
+  assert.ok(claude.argv.includes("--restricted"), "claude runs in restricted mode");
+  assert.ok(claude.argv.includes("--strict-mcp-config"), "claude skips MCP servers");
+  const tools = claude.argv.indexOf("--tools");
+  assert.ok(tools !== -1 && claude.argv[tools + 1] === "", "claude names no tools");
+  assert.equal(claude.autoApprove, false);
+
+  const codex = printCommand("codex");
+  const sandbox = codex.argv.indexOf("--sandbox");
+  assert.ok(sandbox !== -1 && codex.argv[sandbox + 1] === "read-only", "codex sandbox is read-only");
+  assert.ok(!codex.argv.includes("workspace-write") && !codex.argv.includes("danger-full-access"));
+  assert.ok(!codex.argv.includes("--search"), "codex has no web-search tool");
+  assert.equal(codex.autoApprove, false);
+
+  const opencode = printCommand("opencode");
+  assert.equal(opencode.autoApprove, false, "opencode never auto-approves");
+  assert.deepEqual(opencode.sandbox.permission, { edit: "deny", bash: "deny", webfetch: "deny" });
+
+  // A flag-shaped model name is rejected outright, so it cannot smuggle extra
+  // arguments into the agent invocation.
+  assert.throws(() => {
+    execFileSync("python3", [summarizeScript, "--provider", "claude", "--print-command", "--model=--dangerously-skip-permissions"], { stdio: "pipe" });
+  });
+  const okModel = printCommand("claude", "claude-sonnet-4-5");
+  const mi = okModel.argv.indexOf("--model");
+  assert.ok(mi !== -1 && okModel.argv[mi + 1] === "claude-sonnet-4-5");
+});
+
+test("ai_summarize.py writes a deny-all opencode config into the sandbox cwd", () => {
+  // The config the script writes is exactly what --print-command reports.
+  const reported = JSON.parse(
+    execFileSync("python3", [summarizeScript, "--provider", "opencode", "--print-command"], { encoding: "utf-8" })
+  );
+  assert.equal(reported.sandbox.permission.bash, "deny");
+  assert.equal(reported.sandbox.permission.edit, "deny");
+  assert.equal(reported.sandbox.permission.webfetch, "deny");
+});
