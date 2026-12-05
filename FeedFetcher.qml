@@ -265,6 +265,7 @@ Item {
         }
         articleFetchProcess.phase = "fetch"
         articleFetchProcess.command = Model.articleFetchCommand(articleFetchProcess.fetchUrl, pin)
+        articleFetchProcess.startGuard.restart()
         articleFetchProcess.running = true
         return
       }

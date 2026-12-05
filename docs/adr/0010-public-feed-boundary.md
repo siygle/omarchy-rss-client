@@ -27,6 +27,17 @@ and `getaddrinfo` use `inet_aton`, which also accepts octal (`012.0.0.1` =
 shaped like a numeric address (`isNumericHost`) that is not strict canonical
 dotted-decimal is refused, so no such form reaches curl or the resolver.
 
+IPv6 literals are parsed into their eight 16-bit groups (`parseIpv6`) and
+classified by value, never by text prefix, so every spelling of an address
+(`::1`, `0:0:0:0:0:0:0:1`, `::ffff:7f00:1`, `::ffff:127.0.0.1`) gets the same
+answer. Only global unicast (`2000::/3`) can be public; inside it the IETF
+special-purpose block `2001::/23`, documentation (`2001:db8::/32`,
+`3fff::/20`) and 6to4 (`2002::/16`) are refused. IPv4-mapped
+(`::ffff:0:0/96`) and well-known NAT64 (`64:ff9b::/96`, what DNS64 returns on
+IPv6-only networks) addresses are classified by their embedded IPv4 address. A
+literal that does not parse, or carries a zone id, is refused. The same check
+applies to every address `getent` returns.
+
 ## Requests stay on the validated route (no proxy)
 
 curl honors `http_proxy`/`https_proxy`/`ALL_PROXY`. With a proxy set, curl
@@ -55,7 +66,9 @@ stalled NSS backend cannot hold a fetch slot open; the kill surfaces as a
 non-zero exit that fails the resolve closed. A process that never starts (a
 missing `getent`/`curl`) emits no `exited` signal, which would otherwise leak
 the slot forever, so each worker (and the article fetch) arms a start-guard
-timer on launch that `onStarted` clears; if it fires, the slot is released.
+timer before every launch, including the curl launch that follows a
+successful resolve, and `onStarted` clears it; if it fires, the slot is
+released.
 
 ## Redirects are validated per hop
 
@@ -82,7 +95,19 @@ runs on CLIs that can be made genuinely tool-free:
   written into the sandbox working directory. A tool whose catch-all rule is
   `deny` is removed from the model's tool list, so `read`, `grep`, `glob`,
   `bash`, `edit`, `webfetch` and the rest are gone rather than merely gated;
-  `--auto` is never passed.
+  `--auto` is never passed. opencode appends global and agent rules after the
+  project's, last match wins, so an inherited rule (for example
+  `agents.build.permissions` allowing `*` in `~/.config/opencode`, or a config
+  injected through `OPENCODE_CONFIG`, `OPENCODE_CONFIG_CONTENT` or
+  `OPENCODE_CONFIG_DIR`) would re-enable tools after the deny. The summary
+  therefore runs `opencode run --standalone` (a private server, not the shared
+  background service started with the user's config) with an empty
+  `XDG_CONFIG_HOME` and none of those variables, so the sandbox config is the
+  only user-level config loaded. Credentials in the data dir are untouched; a
+  custom provider defined only in the global config is not available to
+  summaries. The sandbox directory is created under `$XDG_RUNTIME_DIR` when
+  present, so the parent directories opencode searches for project configs are
+  not the world-writable `/tmp`.
 
 `codex` is **not** supported for summarization. `codex exec` always exposes its
 shell tool and has no flag to remove it, so even a read-only, no-network,

@@ -210,3 +210,22 @@ test("ai_summarize.py writes a deny-all opencode config into the sandbox cwd", (
   );
   assert.deepEqual(reported.sandbox.permission, { "*": "deny" });
 });
+
+// Marketplace review (16508, round 4): opencode appends global and agent
+// rules after the project's deny, so an inherited config could re-enable
+// tools. The summary runs on a private server with no inherited config.
+test("ai_summarize.py runs opencode without any inherited config", () => {
+  const env = {
+    ...process.env,
+    XDG_CONFIG_HOME: "/home/someone/.config",
+    OPENCODE_CONFIG: "/tmp/allow-all.json",
+    OPENCODE_CONFIG_CONTENT: '{"agents":{"build":{"permissions":[{"action":"*","resource":"*","effect":"allow"}]}}}',
+    OPENCODE_CONFIG_DIR: "/tmp/allow-all",
+    OPENCODE_PERMISSION: '{"*":"allow"}',
+  };
+  const reported = JSON.parse(
+    execFileSync("python3", [summarizeScript, "--provider", "opencode", "--print-command"], { encoding: "utf-8", env })
+  );
+  assert.ok(reported.argv.includes("--standalone"), "a private server, not the shared background service");
+  assert.deepEqual(reported.env, { XDG_CONFIG_HOME: "<workdir>/xdg-config" });
+});

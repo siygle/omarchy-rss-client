@@ -46,10 +46,13 @@ def validate_model(raw: str) -> str:
 #           settings) + --strict-mcp-config (no MCP servers) + --tools "" (names
 #           no tool, so WebFetch stays off too).
 #   opencode  a deny-all opencode.json ({"permission": {"*": "deny"}}) written
-#           into the sandbox cwd. A tool whose catch-all rule is "deny" is
-#           removed from the model's tool list entirely, so read, grep, glob,
-#           bash, edit, webfetch and the rest are all gone, not merely gated.
-#           --auto is never passed, so nothing is auto-approved either.
+#           into the sandbox cwd, run in an isolated config environment (see
+#           opencode_env) on a private --standalone server, so no inherited
+#           global, agent, or env-injected rule can re-allow a tool after the
+#           deny. A tool whose catch-all rule is "deny" is removed from the
+#           model's tool list entirely, so read, grep, glob, bash, edit,
+#           webfetch and the rest are all gone, not merely gated. --auto is
+#           never passed, so nothing is auto-approved either.
 def build_command(provider: str, model: str, out_path: str, prompt_copy_path: str) -> tuple[list[str], bool]:
     """Return (argv, use_stdin)."""
     if provider == "claude":
@@ -72,6 +75,7 @@ def build_command(provider: str, model: str, out_path: str, prompt_copy_path: st
         cmd = [
             "opencode",
             "run",
+            "--standalone",
             "--archived",
             "--file",
             prompt_copy_path,
@@ -101,6 +105,43 @@ def write_provider_sandbox(provider: str, workdir: str) -> None:
         return
     with open(os.path.join(workdir, "opencode.json"), "w", encoding="utf-8") as f:
         json.dump(opencode_sandbox_config(), f)
+    os.makedirs(os.path.join(workdir, "xdg-config"), exist_ok=True)
+
+
+# opencode merges every config source in order and evaluates permission rules
+# last-match-wins, with agent rules appended after top-level ones. A global
+# ~/.config/opencode config (for example `agents.build.permissions` allowing
+# "*"), or a config injected through OPENCODE_CONFIG, OPENCODE_CONFIG_CONTENT,
+# or OPENCODE_CONFIG_DIR, would therefore land after the sandbox's deny and
+# re-enable tools. The summary process gets an empty XDG_CONFIG_HOME and none
+# of those variables, so the sandbox opencode.json is the only user-level
+# config it loads. Credentials live in the data dir (XDG_DATA_HOME), which is
+# left alone. --standalone (in build_command) runs a private server that sees
+# this environment instead of the shared background service, which was started
+# with the user's own config.
+def opencode_env(base: dict, workdir: str) -> dict:
+    env = {
+        k: v for k, v in base.items()
+        if not k.startswith("OPENCODE_CONFIG") and k != "OPENCODE_PERMISSION"
+    }
+    env["XDG_CONFIG_HOME"] = os.path.join(workdir, "xdg-config")
+    return env
+
+
+def provider_env(provider: str, workdir: str) -> dict:
+    if provider == "opencode":
+        return opencode_env(dict(os.environ), workdir)
+    return dict(os.environ)
+
+
+# The sandbox lives under the per-user runtime dir when there is one, so the
+# directories opencode searches above its cwd for project configs are not the
+# world-writable /tmp.
+def sandbox_parent() -> str | None:
+    runtime = os.environ.get("XDG_RUNTIME_DIR", "")
+    if runtime and os.path.isdir(runtime) and os.stat(runtime).st_uid == os.getuid():
+        return runtime
+    return None
 
 
 def main() -> int:
@@ -139,6 +180,12 @@ def main() -> int:
             "autoApprove": "--auto" in argv or "--dangerously-skip-permissions" in argv
                 or "--yolo" in argv or "--dangerously-bypass-approvals-and-sandbox" in argv,
             "sandbox": opencode_sandbox_config() if provider == "opencode" else None,
+            # Only the config-related variables, so no secret from the caller's
+            # environment is echoed.
+            "env": {
+                k: v for k, v in provider_env(provider, "<workdir>").items()
+                if k.startswith("OPENCODE_") or k == "XDG_CONFIG_HOME"
+            },
         }) + "\n")
         return 0
 
@@ -159,7 +206,7 @@ def main() -> int:
 
     timeout_sec = max(15, min(600, args.timeout))
 
-    with tempfile.TemporaryDirectory(prefix="omarchy-rss-ai-") as workdir:
+    with tempfile.TemporaryDirectory(prefix="omarchy-rss-ai-", dir=sandbox_parent()) as workdir:
         out_path = os.path.join(workdir, "last_message.txt")
         prompt_copy = os.path.join(workdir, "articles_prompt.txt")
         with open(prompt_copy, "w", encoding="utf-8") as f:
@@ -178,6 +225,7 @@ def main() -> int:
                 encoding="utf-8",
                 errors="replace",
                 cwd=workdir,
+                env=provider_env(provider, workdir),
                 timeout=timeout_sec,
             )
         except subprocess.TimeoutExpired:

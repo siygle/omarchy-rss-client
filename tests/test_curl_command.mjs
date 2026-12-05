@@ -127,6 +127,57 @@ test("isPublicHost / isHttpsUrl reject private, loopback, link-local and interna
   for (const url of publicHosts) assert.equal(Model.isHttpsUrl(url), true, url);
 });
 
+// Marketplace review (16508, round 4): IPv6 was classified by text prefix, so
+// an equivalent spelling of a private address passed as public and reached
+// curl directly. Addresses are now parsed and classified by value.
+test("isPublicHost classifies every spelling of an IPv6 address by its value", () => {
+  const privateForms = [
+    "0:0:0:0:0:0:0:1", "0000:0000:0000:0000:0000:0000:0000:0001", "0::1", "::0:1", "::",
+    "::ffff:7f00:1", "::FFFF:127.0.0.1", "0:0:0:0:0:ffff:a9fe:a9fe", "::ffff:10.0.0.1",
+    "::127.0.0.1", "::7f00:1",                                         // IPv4-compatible
+    "64:ff9b::7f00:1", "64:ff9b::a9fe:a9fe",                           // NAT64 of private IPv4
+    "FE80::1", "fe80:0:0:0::1", "febf::1", "fec0::1", "FD00::1", "fc00:0::1", "ff02::1",
+    "2001:db8::1", "2001:0:4136:e378::1", "2002:7f00:1::1", "100::1", "4000::1",
+    // malformed: fail closed rather than guess what curl would make of it
+    "1::2::3", "1:2:3:4:5:6:7:8:9", "::ffff:0127.0.0.1", "g::1", "12345::1",
+  ];
+  for (const addr of privateForms) {
+    assert.equal(Model.isPublicHost("[" + addr + "]"), false, addr);
+    assert.equal(Model.isPublicHost(addr), false, addr);
+    assert.deepEqual(Model.articleFetchCommand("https://[" + addr + "]/x"), [], addr);
+  }
+  // Zone ids and junk after the bracket are refused even on a global address.
+  for (const authority of ["[2606:4700::1111%25eth0]", "[2606:4700::1111]x", "[2606:4700::1111]:"]) {
+    assert.equal(Model.isPublicHost(authority), false, authority);
+  }
+  const publicForms = [
+    "2606:4700:4700::1111", "2606:4700:4700:0:0:0:0:1111", "2606:4700:4700:0000:0000:0000:0000:1111",
+    "2A00:1450:4001::200E", "::ffff:8.8.8.8", "::ffff:808:808", "64:ff9b::8.8.8.8", "64:ff9b::808:808",
+  ];
+  for (const addr of publicForms) {
+    assert.equal(Model.isPublicHost("[" + addr + "]"), true, addr);
+    assert.equal(Model.isPublicHost("[" + addr + "]:8443"), true, addr);
+  }
+  // getent answers are checked the same way: one private spelling fails the pin.
+  assert.equal(Model.publicResolvePin("https://example.com/", 0, "2606:4700::1111 STREAM\n::ffff:7f00:1 STREAM\n"), "");
+  assert.equal(Model.publicResolvePin("https://example.com/", 0, "64:ff9b::808:808 STREAM\n"), "example.com:443:64:ff9b::808:808");
+});
+
+// Marketplace review (16508, round 4): the article fetch armed no start guard
+// for the curl launch after DNS succeeded, so a failed launch left the pane on
+// "loading". Every fetch launch must arm the guard right before it starts.
+test("every FeedFetcher process launch arms its start guard", () => {
+  const lines = readFileSync(join(root, "FeedFetcher.qml"), "utf8").split("\n");
+  let launches = 0;
+  lines.forEach((line, i) => {
+    const m = /(\w+)\.running = true/.exec(line);
+    if (!m) return;
+    launches++;
+    assert.match(lines[i - 1], new RegExp(m[1] + "\\.startGuard\\.restart\\(\\)"), `FeedFetcher.qml:${i + 1}`);
+  });
+  assert.equal(launches, 4);
+});
+
 test("splitFetchedBody separates body, content type and redirect target", () => {
   const rss = `<?xml version="1.0"?><rss></rss>`;
   const both = Model.splitFetchedBody(rss + "\n__OMARCHY_LOC__:\n__OMARCHY_CT__:application/rss+xml");
