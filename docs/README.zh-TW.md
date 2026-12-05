@@ -44,7 +44,7 @@
   - **Unread**：摘要全部未讀文章，或限定目前分類的未讀文章。
   - **Feed / Author**：依 **單一訂閱源** 或 **同一作者（跨 feed 聚合）** 篩選，並可疊加 `Unread only`。
   - **Date range**：支援 `Today`、`3d`、`7d`、`30d` 快速區間，以及自訂 `YYYY-MM-DD` 起訖日期，並可疊加 `Unread only`。
-- **本機 AI CLI 後端**：直接呼叫本機安裝的 `claude`、`codex` 或 `opencode` CLI（可於 **Settings → AI Summary** 選擇 CLI、摘要語言 `Auto` / `繁體中文` / `English` 與選填模型名稱）。
+- **本機 AI CLI 後端**：直接呼叫本機安裝的 `claude` 或 `opencode` CLI（可於 **Settings → AI Summary** 選擇 CLI、摘要語言 `Auto` / `繁體中文` / `English` 與選填模型名稱）。
 - **摘要後標記已讀**：可在摘要頁按 **Mark N read (`M`)** 一次把已摘要文章標為已讀，或開啟 **`Auto-mark read`** 讓每次摘要完成後自動標記。
 - **文末原文連結清單**：摘要結尾會列出 `[1]..[N]` 所有對應原文，點擊即可直接於瀏覽器開啟該篇文章並標為已讀（且不關閉摘要面板，方便連續查看多篇原文）。
 
@@ -97,7 +97,7 @@
 - `python-gobject` — PyGObject（`gi` / Gio / GLib），供 XDG FileChooser 匯出對話框使用
 - `xdg-desktop-portal` — 檔案選擇對話框後端
 - `omarchy-file-select` — OPML 匯入檔案選擇器（Omarchy 內建）
-- AI 摘要選配：於 `PATH` 中安裝任一本機 AI CLI（`claude`、`codex` 或 `opencode`）
+- AI 摘要選配：於 `PATH` 中安裝任一本機 AI CLI（`claude` 或 `opencode`）
 
 ## 安裝
 

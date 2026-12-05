@@ -44,7 +44,7 @@ A keyboard-friendly RSS 2.0 and Atom 1.0 reader bar widget for [Omarchy](https:/
   - **Unread**: Summarize all unread articles or only unread items in the current category.
   - **Feed / Author**: Summarize articles belonging to a specific subscribed feed or a specific author (across feeds), with an optional `Unread only` filter.
   - **Date Range**: Summarize `Today`, `3d`, `7d`, `30d`, or a custom `YYYY-MM-DD` range, with an optional `Unread only` filter.
-- **Local AI CLI Backends**: Uses your locally installed `claude`, `codex`, or `opencode` CLI (configurable under **Settings → AI Summary**, along with summary language `Auto` / `繁體中文` / `English` and optional model override).
+- **Local AI CLI Backends**: Uses your locally installed `claude` or `opencode` CLI (configurable under **Settings → AI Summary**, along with summary language `Auto` / `繁體中文` / `English` and optional model override).
 - **Mark Summarized as Read**: Mark all summarized articles as read with one click (`M`) or enable **Auto-mark read** to mark them automatically once a digest finishes.
 - **Original Article Links**: Lists every summarized article (`[1]..[N]`) at the end of the digest so you can jump straight to the original post in your browser without closing the summary.
 
@@ -97,7 +97,7 @@ Runtime dependencies (typically already present on Omarchy / Arch):
 - `python-gobject` — PyGObject (`gi` / Gio / GLib) for the XDG FileChooser export dialog
 - `xdg-desktop-portal` — desktop portal backend used by file dialogs
 - `omarchy-file-select` — OPML import file picker (provided by Omarchy)
-- Optional for AI Summary: one local AI CLI installed in `PATH` (`claude`, `codex`, or `opencode`)
+- Optional for AI Summary: one local AI CLI installed in `PATH` (`claude` or `opencode`)
 
 ## Install
 

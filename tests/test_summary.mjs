@@ -30,8 +30,11 @@ test("RSS 2.0 and Atom parsers extract author and enrichArticles preserves it", 
 });
 
 test("AI summary settings helpers normalize provider, language, and reject flag-shaped model names", () => {
-  assert.equal(Model.aiProvider("CODEX"), "codex");
-  assert.equal(Model.aiProvider("opencode"), "opencode");
+  assert.equal(Model.aiProvider("OPENCODE"), "opencode");
+  assert.equal(Model.aiProvider("claude"), "claude");
+  // codex is no longer an allowed summary provider (it cannot run tool-free),
+  // so it falls back to the tool-free default rather than being accepted.
+  assert.equal(Model.aiProvider("codex"), "claude");
   assert.equal(Model.aiProvider("unknown"), "claude");
 
   assert.equal(Model.aiLanguage("zh-TW"), "zh-TW");
@@ -178,19 +181,16 @@ test("ai_summarize.py builds a tools-disabled command for every provider", () =>
   assert.ok(tools !== -1 && claude.argv[tools + 1] === "", "claude names no tools");
   assert.equal(claude.autoApprove, false);
 
-  const codex = printCommand("codex");
-  const sandbox = codex.argv.indexOf("--sandbox");
-  assert.ok(sandbox !== -1 && codex.argv[sandbox + 1] === "read-only", "codex sandbox is read-only (no writes, no network)");
-  assert.ok(!codex.argv.includes("workspace-write") && !codex.argv.includes("danger-full-access"));
-  assert.ok(!codex.argv.includes("--search"), "codex has no web-search tool");
-  // Inherited MCP servers and execpolicy are dropped for the untrusted session.
-  assert.ok(codex.argv.includes("--ignore-user-config"), "codex does not load user config/MCP");
-  assert.ok(codex.argv.includes("--ignore-rules"), "codex skips user/project execpolicy");
-  assert.equal(codex.autoApprove, false);
-
   const opencode = printCommand("opencode");
   assert.equal(opencode.autoApprove, false, "opencode never auto-approves");
-  assert.deepEqual(opencode.sandbox.permission, { edit: "deny", bash: "deny", webfetch: "deny" });
+  // A catch-all deny removes every tool from the model's tool list, so no
+  // file-reading, shell, or network tool is available to the untrusted digest.
+  assert.deepEqual(opencode.sandbox.permission, { "*": "deny" });
+
+  // codex cannot be made tool-free, so it is not an allowed summary provider.
+  assert.throws(() => {
+    execFileSync("python3", [summarizeScript, "--provider", "codex", "--print-command"], { stdio: "pipe" });
+  }, "codex is rejected as a summary provider");
 
   // A flag-shaped model name is rejected outright, so it cannot smuggle extra
   // arguments into the agent invocation.
@@ -203,11 +203,10 @@ test("ai_summarize.py builds a tools-disabled command for every provider", () =>
 });
 
 test("ai_summarize.py writes a deny-all opencode config into the sandbox cwd", () => {
-  // The config the script writes is exactly what --print-command reports.
+  // The config the script writes is exactly what --print-command reports: a
+  // single catch-all deny, so every tool is removed from the model's tool list.
   const reported = JSON.parse(
     execFileSync("python3", [summarizeScript, "--provider", "opencode", "--print-command"], { encoding: "utf-8" })
   );
-  assert.equal(reported.sandbox.permission.bash, "deny");
-  assert.equal(reported.sandbox.permission.edit, "deny");
-  assert.equal(reported.sandbox.permission.webfetch, "deny");
+  assert.deepEqual(reported.sandbox.permission, { "*": "deny" });
 });

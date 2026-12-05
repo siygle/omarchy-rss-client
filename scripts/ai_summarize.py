@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run a local AI CLI (claude, codex, opencode) to summarize RSS articles safely."""
+"""Run a local AI CLI (claude or opencode) to summarize RSS articles safely."""
 
 import argparse
 import json
@@ -9,7 +9,12 @@ import subprocess
 import sys
 import tempfile
 
-ALLOWED_PROVIDERS = ("claude", "codex", "opencode")
+# The digest embeds untrusted publisher text, so summarization only runs on CLIs
+# that can be made genuinely tool-free (no file-reading, shell, network, or MCP
+# tools in the model's tool list). codex is intentionally excluded: `codex exec`
+# always exposes its shell tool and has no flag to remove it, so even a
+# read-only sandbox still presents a local-reading tool to the untrusted text.
+ALLOWED_PROVIDERS = ("claude", "opencode")
 MAX_PROMPT_BYTES = 512 * 1024
 MAX_OUTPUT_CHARS = 60000
 
@@ -40,17 +45,11 @@ def validate_model(raw: str) -> str:
 #   claude  --restricted (no Bash/code tools, no WebFetch, ignores user/project
 #           settings) + --strict-mcp-config (no MCP servers) + --tools "" (names
 #           no tool, so WebFetch stays off too).
-#   codex   exec --sandbox read-only (model-run commands cannot write or reach
-#           the network, so feed text cannot drive a write or an exfiltration)
-#           + --ignore-user-config (do not load $CODEX_HOME/config.toml, so no
-#           user-configured MCP servers are inherited) + --ignore-rules (skip
-#           user/project execpolicy). codex exec has no flag that removes its
-#           shell tool, so it is confined rather than removed: read-only, no
-#           network, no MCP, run in an empty temp directory. claude and
-#           opencode below are the fully tool-free paths.
-#   opencode  a deny-all opencode.json written into the sandbox cwd blocks the
-#           edit, bash, and webfetch tools, and --auto is never passed, so no
-#           gated tool is auto-approved in this non-interactive run.
+#   opencode  a deny-all opencode.json ({"permission": {"*": "deny"}}) written
+#           into the sandbox cwd. A tool whose catch-all rule is "deny" is
+#           removed from the model's tool list entirely, so read, grep, glob,
+#           bash, edit, webfetch and the rest are all gone, not merely gated.
+#           --auto is never passed, so nothing is auto-approved either.
 def build_command(provider: str, model: str, out_path: str, prompt_copy_path: str) -> tuple[list[str], bool]:
     """Return (argv, use_stdin)."""
     if provider == "claude":
@@ -67,24 +66,6 @@ def build_command(provider: str, model: str, out_path: str, prompt_copy_path: st
         ]
         if model:
             cmd.extend(["--model", model])
-        return cmd, True
-
-    if provider == "codex":
-        cmd = [
-            "codex",
-            "exec",
-            "--sandbox",
-            "read-only",
-            "--ignore-user-config",
-            "--ignore-rules",
-            "--skip-git-repo-check",
-            "--ephemeral",
-            "-o",
-            out_path,
-        ]
-        if model:
-            cmd.extend(["-m", model])
-        cmd.append("-")
         return cmd, True
 
     if provider == "opencode":
@@ -104,12 +85,14 @@ def build_command(provider: str, model: str, out_path: str, prompt_copy_path: st
 
 
 # opencode has no flag to disable its tools, so a deny-all project config is
-# written into the sandbox working directory (its cwd) before it runs. It
-# denies the mutating and network tools and auto-approves nothing.
+# written into the sandbox working directory (its cwd) before it runs. The
+# catch-all "*": "deny" removes every tool (read, grep, glob, list, bash, edit,
+# task, webfetch, websearch, ...) from the model's tool list, leaving a pure
+# text-generation session for the untrusted digest. --auto is never passed.
 def opencode_sandbox_config() -> dict:
     return {
         "$schema": "https://opencode.ai/config.json",
-        "permission": {"edit": "deny", "bash": "deny", "webfetch": "deny"},
+        "permission": {"*": "deny"},
     }
 
 
@@ -204,16 +187,7 @@ def main() -> int:
             sys.stderr.write(f"Failed to launch {provider}: {exc}\n")
             return 4
 
-        output = ""
-        if provider == "codex" and os.path.isfile(out_path):
-            try:
-                with open(out_path, "r", encoding="utf-8", errors="replace") as f:
-                    output = f.read().strip()
-            except OSError:
-                output = ""
-
-        if not output:
-            output = (proc.stdout or "").strip()
+        output = (proc.stdout or "").strip()
 
         if proc.returncode != 0 and not output:
             err = (proc.stderr or "").strip() or f"{provider} exited with status {proc.returncode}"

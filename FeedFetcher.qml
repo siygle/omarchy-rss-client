@@ -38,6 +38,19 @@ Item {
       waitForEnd: true
     }
 
+    // A process that fails to start (e.g. a missing `getent`/`curl`) emits no
+    // `exited`, so without this its slot would stay occupied and the batch
+    // could never complete. Each launch arms this timer; `onStarted` clears
+    // it. If it fires, the command never started and the slot is released.
+    // Once started, the resolver's own `timeout` and curl's `--max-time`
+    // guarantee a real exit, so this only needs to guard the start.
+    property Timer startGuard: Timer {
+      interval: 5000
+      onTriggered: { if (worker.onDone) worker._finish(1, ""); worker.running = false }
+    }
+
+    onStarted: worker.startGuard.stop()
+
     function begin(url, doneCb) {
       worker.onDone = doneCb
       worker.fetchUrl = url
@@ -50,10 +63,12 @@ Item {
         worker.phase = "resolve"
         worker.command = Model.resolveCommand(hp.host)
       }
+      worker.startGuard.restart()
       worker.running = true
     }
 
     function _finish(code, out) {
+      worker.startGuard.stop()
       var done = worker.onDone
       worker.onDone = null
       worker.phase = ""
@@ -61,11 +76,13 @@ Item {
     }
 
     onExited: function(exitCode) {
+      worker.startGuard.stop()
       if (worker.phase === "resolve") {
         var pin = Model.publicResolvePin(worker.fetchUrl, exitCode, outCollector.text)
         if (pin === "") { worker._finish(1, ""); return }
         worker.phase = "fetch"
         worker.command = Model.feedFetchCommand(worker.fetchUrl, pin)
+        worker.startGuard.restart()
         worker.running = true
         return
       }
@@ -173,8 +190,30 @@ Item {
       articleFetchProcess.phase = "resolve"
       articleFetchProcess.command = Model.resolveCommand(hp.host)
     }
+    articleFetchProcess.startGuard.restart()
     articleFetchProcess.running = true
     return true
+  }
+
+  // Serve a queued article request, else leave the pane in error. Shared by
+  // the normal exit path and the start-guard so a stalled or failed-to-start
+  // fetch cannot leave the pane stuck on "loading".
+  function _articleAdvanceOrFail() {
+    if (root.pendingArticleFetch) {
+      var nextReq = root.pendingArticleFetch
+      root.pendingArticleFetch = null
+      root.articleFetchIdentity = nextReq.identity
+      root.articleFetchStatus = "loading"
+      articleFetchProcess.currentIdentity = nextReq.identity
+      articleFetchProcess.redirectHops = 0
+      if (!root._startArticleUrl(nextReq.url)) {
+        root.articleFetchStatus = "error"
+        root.articleFetchIdentity = nextReq.identity
+      }
+      return
+    }
+    root.articleFetchStatus = "error"
+    root.articleFetchIdentity = articleFetchProcess.currentIdentity
   }
 
   Process {
@@ -186,7 +225,23 @@ Item {
     property int redirectHops: 0
     stdout: StdioCollector { id: articleFetchStdout; waitForEnd: true }
     stderr: StdioCollector { id: articleFetchStderr; waitForEnd: true }
+
+    // Releases the pane if a fetch fails to start (no `exited` is emitted), the
+    // same guard the feed workers use. `onStarted` clears it; once started the
+    // resolver `timeout` and curl `--max-time` guarantee a real exit.
+    property Timer startGuard: Timer {
+      interval: 5000
+      onTriggered: {
+        articleFetchProcess.phase = ""
+        articleFetchProcess.running = false
+        root._articleAdvanceOrFail()
+      }
+    }
+
+    onStarted: articleFetchProcess.startGuard.stop()
+
     onExited: function(exitCode) {
+      articleFetchProcess.startGuard.stop()
       if (root.pendingArticleFetch) {
         var nextReq = root.pendingArticleFetch
         root.pendingArticleFetch = null

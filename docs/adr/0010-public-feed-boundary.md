@@ -19,6 +19,22 @@ literals pass. Because every entry point (subscriptions, OPML import, share
 import, feed discovery, and article activation) already goes through
 `isHttpsUrl`, the boundary is enforced in one place.
 
+IPv4 literals are only accepted in strict canonical dotted-decimal form. curl
+and `getaddrinfo` use `inet_aton`, which also accepts octal (`012.0.0.1` =
+`10.0.0.1`), hex (`0x7f000001`), bare-decimal (`2130706433`), and short
+(`127.1`) forms and canonicalizes them differently than a naive parse — so a
+"public-looking" literal could canonicalize into a private address. Any host
+shaped like a numeric address (`isNumericHost`) that is not strict canonical
+dotted-decimal is refused, so no such form reaches curl or the resolver.
+
+## Requests stay on the validated route (no proxy)
+
+curl honors `http_proxy`/`https_proxy`/`ALL_PROXY`. With a proxy set, curl
+hands the hostname to the proxy, which does its own DNS — defeating the
+`--resolve` pin and the public-address check. Every `curl` invocation therefore
+passes `--noproxy "*"`, so all hosts bypass any proxy and curl connects
+directly to the pre-validated address. (`-q` already blocks `~/.curlrc`.)
+
 ## A name is resolved and pinned, not resolved by curl
 
 Validating the URL's host is not enough: a public-looking name can resolve to a
@@ -34,6 +50,13 @@ host skips resolution; its address was already validated and curl performs no
 lookup. Both the feed workers (`FeedWorker` in `FeedFetcher.qml`) and article
 fetching run this resolve-then-pinned-fetch sequence.
 
+`getent` runs under an independent `timeout` (`RESOLVE_TIMEOUT_SECONDS`), so a
+stalled NSS backend cannot hold a fetch slot open; the kill surfaces as a
+non-zero exit that fails the resolve closed. A process that never starts (a
+missing `getent`/`curl`) emits no `exited` signal, which would otherwise leak
+the slot forever, so each worker (and the article fetch) arms a start-guard
+timer on launch that `onStarted` clears; if it fires, the slot is released.
+
 ## Redirects are validated per hop
 
 curl cannot re-check the host of each redirect it follows, so it no longer
@@ -48,21 +71,25 @@ to one, is never reached; it ends the fetch as a failure.
 ## The agent summary runs tools-disabled
 
 The digest prompt embeds untrusted publisher text (`<untrusted_articles>` in
-`lib/summary.mjs`), so the summarization session must not have tools that read
-local files, run commands, or reach the network. `scripts/ai_summarize.py` runs
-each provider on its strongest tools-disabled path:
+`lib/summary.mjs`), so the summarization session must not have any tool that
+reads local files, runs commands, or reaches the network. Summarization only
+runs on CLIs that can be made genuinely tool-free:
 
 - `claude --restricted --strict-mcp-config --tools ""` — no Bash or other
   code-running tools, no WebFetch, no MCP servers, and user/project settings
   ignored.
-- `codex exec --sandbox read-only --ignore-user-config --ignore-rules` —
-  model-run commands cannot write or reach the network, and no user config,
-  MCP servers, or execpolicy rules are inherited. codex exec has no flag that
-  removes its shell tool, so this path confines rather than removes it;
-  `claude` and `opencode` are the fully tool-free paths.
-- `opencode` — a deny-all `opencode.json` (`edit`, `bash`, `webfetch` denied)
-  is written into the sandbox working directory, and `--auto` is never passed,
-  so no gated tool is auto-approved in this non-interactive run.
+- `opencode` with a deny-all `opencode.json` (`{"permission": {"*": "deny"}}`)
+  written into the sandbox working directory. A tool whose catch-all rule is
+  `deny` is removed from the model's tool list, so `read`, `grep`, `glob`,
+  `bash`, `edit`, `webfetch` and the rest are gone rather than merely gated;
+  `--auto` is never passed.
 
-`--print-command` reports the exact hardened invocation so the tools-disabled
-path is asserted in `tests/test_summary.mjs` without executing any CLI.
+`codex` is **not** supported for summarization. `codex exec` always exposes its
+shell tool and has no flag to remove it, so even a read-only, no-network,
+no-MCP sandbox still presents a local-reading tool to untrusted feed text —
+which is exactly the exposure this boundary exists to prevent. `AI_PROVIDERS`
+and the settings UI list only `claude` and `opencode`, and `ai_summarize.py`
+rejects any other provider.
+
+`--print-command` reports the exact hardened invocation so the tool-free path
+is asserted in `tests/test_summary.mjs` without executing any CLI.

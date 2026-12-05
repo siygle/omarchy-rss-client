@@ -161,9 +161,12 @@ test("isIpLiteralHost recognizes v4, bracketed and bare v6 literals, not names",
   for (const h of ["example.com", "localhost", ""]) assert.equal(Model.isIpLiteralHost(h), false, h);
 });
 
-test("resolveCommand resolves through getent, not curl, and strips v6 brackets", () => {
-  assert.deepEqual(Model.resolveCommand("example.com"), ["getent", "ahosts", "example.com"]);
-  assert.deepEqual(Model.resolveCommand("[2606:4700::1111]"), ["getent", "ahosts", "2606:4700::1111"]);
+test("resolveCommand resolves through getent under a timeout, not curl, and strips v6 brackets", () => {
+  const t = ["timeout", "-k", "2", String(Model.RESOLVE_TIMEOUT_SECONDS), "getent", "ahosts"];
+  assert.deepEqual(Model.resolveCommand("example.com"), t.concat(["example.com"]));
+  assert.deepEqual(Model.resolveCommand("[2606:4700::1111]"), t.concat(["2606:4700::1111"]));
+  // A stalled resolver is bounded, so it cannot hold a fetch slot open forever.
+  assert.ok(Model.RESOLVE_TIMEOUT_SECONDS > 0);
 });
 
 test("parseResolvedAddresses keeps the distinct address tokens from getent output", () => {
@@ -202,4 +205,43 @@ test("a name host needs a pin; the pin reaches curl as --resolve and curl still 
   // An IP-literal host is fetched directly, no pin required.
   const literal = Model.feedFetchCommand("https://1.1.1.1/feed");
   assert.ok(literal.length > 0 && !literal.includes("--resolve"));
+});
+
+// Marketplace review (16508, round 3): literal addresses could reach curl
+// without consistent canonicalization. curl/inet_aton accept octal, hex, bare
+// decimal and short IPv4 forms and canonicalize them differently than a naive
+// parse, so a "public-looking" literal could resolve to a private address.
+// Every numeric host must now be strict canonical dotted-decimal to be allowed.
+test("non-canonical IPv4 literal forms are refused before they can reach curl", () => {
+  const sneaky = [
+    "https://012.0.0.1/feed",      // octal 10.0.0.1 (private)
+    "https://0177.0.0.1/feed",     // octal 127.0.0.1 (loopback)
+    "https://2130706433/feed",     // decimal 127.0.0.1
+    "https://0x7f000001/feed",     // hex 127.0.0.1
+    "https://0x7f.0.0.1/feed",     // mixed hex
+    "https://127.1/feed",          // short form -> 127.0.0.1
+    "https://192.168.000.1/feed",  // leading-zero octet
+    "https://10.0x0.1/feed",       // hex octet
+  ];
+  for (const url of sneaky) {
+    assert.equal(Model.isHttpsUrl(url), false, url);
+    assert.deepEqual(Model.feedFetchCommand(url), [], url);
+    assert.deepEqual(Model.articleFetchCommand(url), [], url);
+  }
+  // Strict canonical public literals still work.
+  for (const url of ["https://1.1.1.1/feed", "https://8.8.8.8/feed", "https://93.184.216.34/feed"]) {
+    assert.equal(Model.isHttpsUrl(url), true, url);
+  }
+});
+
+// Marketplace review (16508, round 3): an inherited proxy would do its own DNS
+// and defeat the --resolve pin. Every curl invocation must bypass all proxies.
+test("every fetch bypasses proxies so the DNS pin is never defeated", () => {
+  const feed = Model.feedFetchCommand("https://example.com/feed.xml", "example.com:443:93.184.216.34");
+  const article = Model.articleFetchCommand("https://example.com/post", "example.com:443:93.184.216.34");
+  const literal = Model.feedFetchCommand("https://1.1.1.1/feed");
+  for (const cmd of [feed, article, literal]) {
+    const n = cmd.indexOf("--noproxy");
+    assert.ok(n !== -1 && cmd[n + 1] === "*", "curl must bypass every proxy: " + JSON.stringify(cmd));
+  }
 });

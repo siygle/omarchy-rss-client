@@ -547,7 +547,7 @@ Item {
                   Row {
                     spacing: Style.space(4)
                     Repeater {
-                      model: ["claude", "codex", "opencode"]
+                      model: ["claude", "opencode"]
                       Rectangle {
                         width: Math.max(Style.space(48), provText.implicitWidth + Style.space(12))
                         height: Math.max(Style.space(24), root.uiFont.caption + Style.space(12))
