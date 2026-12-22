@@ -53,6 +53,12 @@ fast("article page of unclosed <script> openings", () => {
 fast("article page of unclosed content <div> openings", () => {
   Model.extractReadableText(fill("<html>", '<div class="post">'));
 });
+fast("article page of one table row with a cell per tag", () => {
+  Model.extractReadableText(fill("<html><body><article><table><tr>", "<td>x"));
+});
+fast("article page of nested list and quote openings", () => {
+  Model.extractReadableText(fill("<html><body><article>", "<ul><li><blockquote>x"));
+});
 fast("OPML file of <outline openings with no '>'", () => {
   const opml = "<opml><body>" + "<outline ".repeat(Math.floor((5 * 1024 * 1024) / 9));
   assert.deepEqual(Model.parseOpmlDetails(opml).subscriptions, []);

@@ -139,3 +139,89 @@ test("extractReadableText preserves paragraph breaks between block elements", ()
   assert.match(text, /Heading\n\nFirst paragraph/);
   assert.match(text, /threshold easily\.\n\nSecond paragraph/);
 });
+
+// Zen mode lays a fetched article out like the original page, so the
+// extracted text keeps its block structure and the reader rebuilds it.
+test("extractReadableText keeps the article layout and articleBlocks rebuilds it", () => {
+  const html = `<html><body><nav>menu</nav><article>
+    <h2>Setup &amp; use</h2>
+    <p>Intro with <a href="https://tracker.example/x">a link</a> and <b>bold</b> text, long enough to be picked as the article body.</p>
+    <ul><li>One</li><li><p>Two</p><p>more of two</p><ul><li>Nested</li></ul></li></ul>
+    <ol start="3"><li>Third</li><li>Fourth</li></ol>
+    <blockquote><p>Quoted</p></blockquote>
+    <pre><code>a &lt; b
+
+  indented</code></pre>
+    <p>- not a list<br># not a heading</p>
+    <img src="https://tracker.example/p.png" alt="A chart"><img src="https://tracker.example/pixel.gif">
+    <hr><table><tr><th>K</th><th>V</th></tr></table>
+  </article></body></html>`;
+  const text = Model.extractReadableText(html);
+  assert.doesNotMatch(text, /tracker\.example|menu/);
+  assert.deepEqual(Model.articleBlocks(text), [
+    { type: "heading", level: 2, text: "Setup & use" },
+    { type: "paragraph", text: "Intro with a link and bold text, long enough to be picked as the article body." },
+    { type: "list", depth: 1, marker: "•", text: "One" },
+    { type: "list", depth: 1, marker: "•", text: "Two" },
+    { type: "list", depth: 1, marker: "", text: "more of two" },
+    { type: "list", depth: 2, marker: "•", text: "Nested" },
+    { type: "list", depth: 1, marker: "3.", text: "Third" },
+    { type: "list", depth: 1, marker: "4.", text: "Fourth" },
+    { type: "quote", text: "Quoted" },
+    { type: "code", text: "a < b\n\n  indented" },
+    { type: "paragraph", text: "- not a list\n# not a heading" },
+    { type: "image", text: "A chart" },
+    { type: "rule", text: "" },
+    { type: "paragraph", text: "K | V" },
+  ]);
+  // Text without layout syntax, such as a feed excerpt, stays paragraphs.
+  assert.deepEqual(Model.articleBlocks("First.\n\nSecond."), [
+    { type: "paragraph", text: "First." },
+    { type: "paragraph", text: "Second." },
+  ]);
+});
+
+// Two feeds that publish only a date put their posts at the same midnight.
+// The refreshed feed's items go first in the merge, so without a tie-break
+// the pair swapped on every refresh, depending on which feed finished last.
+test("articles with the same publish time keep one order whichever feed refreshes last", () => {
+  const day = Date.UTC(2026, 11, 5);
+  const a = { identity: "https://pinchlime.com/builder", title: "builder", pubDateMs: day };
+  const b = { identity: "https://cassidoo.co/rerere", title: "Rerere", pubDateMs: day };
+  const older = { identity: "https://x.example/old", title: "old", pubDateMs: day - 1000 };
+  const order = (list) => list.map((i) => i.title);
+  let state = Model.mergeFeedArticles([], [a], "https://pinchlime.com/atom.xml", 50, 0, []);
+  state = Model.mergeFeedArticles(state, [b, older], "https://cassidoo.co/rss.xml", 50, 0, []);
+  const first = order(state);
+  state = Model.mergeFeedArticles(state, [a], "https://pinchlime.com/atom.xml", 50, 0, []);
+  assert.deepEqual(order(state), first);
+  state = Model.mergeFeedArticles(state, [b, older], "https://cassidoo.co/rss.xml", 50, 0, []);
+  assert.deepEqual(order(state), first);
+  assert.equal(first[2], "old");
+});
+
+// Zen mode shows the feed's own content until the full page is fetched, so
+// that content keeps its layout too, however the feed encodes the HTML.
+test("feed content keeps its layout whether it is CDATA, escaped, or Atom xhtml", () => {
+  const rss = `<rss version="2.0"><channel><title>t</title>
+    <item><guid>1</guid><title>cdata</title><content:encoded><![CDATA[<h2>Steps</h2><p>Do this &amp; that.</p><ol><li>One</li></ol>]]></content:encoded></item>
+    <item><guid>2</guid><title>escaped</title><description>&lt;p&gt;a &amp;lt; b&lt;/p&gt;&lt;pre&gt;x = 1&lt;/pre&gt;</description></item>
+  </channel></rss>`;
+  const byTitle = Object.fromEntries(Model.parseFeed(rss).items.map((i) => [i.title, Model.articleBlocks(i.excerpt)]));
+  assert.deepEqual(byTitle.cdata, [
+    { type: "heading", level: 2, text: "Steps" },
+    { type: "paragraph", text: "Do this & that." },
+    { type: "list", depth: 1, marker: "1.", text: "One" },
+  ]);
+  assert.deepEqual(byTitle.escaped, [
+    { type: "paragraph", text: "a < b" },
+    { type: "code", text: "x = 1" },
+  ]);
+  const atom = `<feed xmlns="http://www.w3.org/2005/Atom"><title>t</title>
+    <entry><id>3</id><title>xhtml</title><content type="xhtml"><div xmlns="http://www.w3.org/1999/xhtml"><p>Intro</p><ul><li>Item</li></ul></div></content></entry>
+  </feed>`;
+  assert.deepEqual(Model.articleBlocks(Model.parseFeed(atom).items[0].excerpt), [
+    { type: "paragraph", text: "Intro" },
+    { type: "list", depth: 1, marker: "•", text: "Item" },
+  ]);
+});

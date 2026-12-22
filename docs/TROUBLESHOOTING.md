@@ -25,6 +25,7 @@ If you just installed Omarchy RSS Client and the bar icon is not visible:
 ## 2. A feed fails to fetch or shows no articles
 
 - **HTTPS Requirement**: Omarchy RSS Client only loads feeds over secure `https://` connections. Plain `http://` URLs are rejected for security.
+- **Public Addresses Only**: Feeds on a private, loopback, link-local, or internal address (`192.168.x.x`, `10.x.x.x`, `localhost`, `*.local`, `*.internal`, ...) are refused, as are hostnames that resolve to one and redirects that lead to one. A feed on your home network or intranet will always fail.
 - **Feed Format**: Omarchy RSS Client supports RSS 2.0 and Atom 1.0 specifications.
 - **HTML Autodiscovery**: If you entered a standard website or blog URL (e.g. `https://example.com/blog`), Omarchy RSS Client attempts to find linked RSS/Atom feeds automatically. If autodiscovery fails, find and enter the direct RSS feed URL.
 - **Feed Size Limits**: Feeds larger than 2 MiB are skipped to keep memory usage low.

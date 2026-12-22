@@ -35,6 +35,20 @@ Item {
     var text = String(root.fullText || (root.item && root.item.excerpt) || "").trim()
     return text || "This feed item does not include readable article text. Open it in your browser to read the full article."
   }
+  // The fetched article, or else the feed's own content, keeps the original
+  // block layout. A leading heading that repeats the title is dropped, since
+  // the title is already shown above the body.
+  readonly property var articleBlocks: {
+    var blocks = root.hasReadableText ? Model.articleBlocks(root.articleText) : []
+    var title = String((root.item && root.item.title) || "").trim().toLowerCase()
+    if (blocks.length && blocks[0].type === "heading" && blocks[0].text.trim().toLowerCase() === title) blocks = blocks.slice(1)
+    return blocks.length ? blocks : [{ type: "paragraph", text: root.articleText }]
+  }
+  readonly property int bodyFontSize: root.zenMode ? root.readerFontSize + 1 : root.readerFontSize
+  readonly property real bodyLineHeight: root.zenMode ? Math.max(root.readerLineHeight, 1.5) : root.readerLineHeight
+  readonly property color bodyColor: root.zenMode
+    ? Qt.rgba(root.contentForeground.r, root.contentForeground.g, root.contentForeground.b, 0.9)
+    : root.contentForeground
   readonly property int readingMinutes: root.hasReadableText ? Model.readingMinutes(root.articleText) : 0
   readonly property string metaText: {
     var parts = []
@@ -329,17 +343,104 @@ Item {
           : Qt.rgba(root.contentForeground.r, root.contentForeground.g, root.contentForeground.b, 0.08)
       }
 
-      Text {
+      // The body, laid out block by block the way the original page arranges
+      // it: headings, lists, quotes, code, rules, and image alt text. Every
+      // block is plain text; nothing from the page loads or links.
+      Column {
+        id: articleBody
         width: parent.width
-        text: root.articleText
-        wrapMode: Text.Wrap
-        textFormat: Text.PlainText
-        lineHeight: root.zenMode ? Math.max(root.readerLineHeight, 1.5) : root.readerLineHeight
-        font.family: root.contentFontFamily
-        font.pixelSize: root.zenMode ? root.readerFontSize + 1 : root.readerFontSize
-        color: root.zenMode
-          ? Qt.rgba(root.contentForeground.r, root.contentForeground.g, root.contentForeground.b, 0.9)
-          : root.contentForeground
+
+        Repeater {
+          model: root.articleBlocks
+
+          delegate: Item {
+            id: blockItem
+            required property var modelData
+            required property int index
+            readonly property string kind: modelData.type
+            readonly property var prev: index > 0 ? root.articleBlocks[index - 1] : null
+            readonly property real gap: index === 0 ? 0
+              : kind === "heading" ? Math.round(root.bodyFontSize * (modelData.level <= 2 ? 1.7 : 1.3))
+              : (kind === "list" && prev && prev.type === "list") ? Math.round(root.bodyFontSize * 0.35)
+              : Math.round(root.bodyFontSize * 0.9)
+            readonly property real indent: kind === "list" ? Math.round(root.bodyFontSize * 1.5 * modelData.depth)
+              : kind === "quote" ? Math.round(root.bodyFontSize * 1.1)
+              : 0
+            readonly property real pad: kind === "code" ? Math.round(root.bodyFontSize * 0.75) : 0
+
+            width: articleBody.width
+            height: kind === "rule"
+              ? gap + Math.round(root.bodyFontSize * 1.6)
+              : gap + blockText.implicitHeight + pad * 2
+
+            Rectangle {
+              visible: blockItem.kind === "code"
+              y: blockItem.gap
+              width: parent.width
+              height: blockText.implicitHeight + blockItem.pad * 2
+              radius: 6
+              color: Qt.rgba(root.contentForeground.r, root.contentForeground.g, root.contentForeground.b, 0.06)
+            }
+
+            Rectangle {
+              visible: blockItem.kind === "quote"
+              y: blockItem.gap
+              width: 3
+              height: blockText.implicitHeight
+              radius: 1.5
+              color: Qt.rgba(Commons.Color.accent.r, Commons.Color.accent.g, Commons.Color.accent.b, 0.6)
+            }
+
+            Rectangle {
+              visible: blockItem.kind === "rule"
+              anchors.horizontalCenter: parent.horizontalCenter
+              y: blockItem.gap + Math.round(root.bodyFontSize * 0.8)
+              width: Math.min(parent.width, root.bodyFontSize * 8)
+              height: 1
+              color: Qt.rgba(root.contentForeground.r, root.contentForeground.g, root.contentForeground.b, 0.2)
+            }
+
+            // List marker, hung in the indent so wrapped lines align with the text.
+            Text {
+              visible: blockItem.kind === "list" && text !== ""
+              x: blockItem.indent - implicitWidth - Math.round(root.bodyFontSize * 0.45)
+              y: blockItem.gap
+              text: blockItem.kind === "list" ? (blockItem.modelData.marker || "") : ""
+              textFormat: Text.PlainText
+              lineHeight: root.bodyLineHeight
+              font.family: root.contentFontFamily
+              font.pixelSize: root.bodyFontSize
+              color: root.mutedColor
+            }
+
+            Text {
+              id: blockText
+              visible: blockItem.kind !== "rule"
+              x: blockItem.indent + blockItem.pad
+              y: blockItem.gap + blockItem.pad
+              width: parent.width - x - blockItem.pad
+              text: blockItem.kind === "image"
+                ? "󰋩  " + blockItem.modelData.text
+                : blockItem.modelData.text
+              textFormat: Text.PlainText
+              wrapMode: blockItem.kind === "code" ? Text.WrapAnywhere : Text.Wrap
+              lineHeight: blockItem.kind === "heading" || blockItem.kind === "code" ? 1.2 : root.bodyLineHeight
+              font.family: blockItem.kind === "code" ? "monospace" : root.contentFontFamily
+              font.pixelSize: {
+                if (blockItem.kind === "heading") {
+                  var scale = [1.45, 1.3, 1.15][blockItem.modelData.level - 1] || 1.05
+                  return Math.round(root.bodyFontSize * scale)
+                }
+                if (blockItem.kind === "code") return Math.round(root.bodyFontSize * 0.88)
+                if (blockItem.kind === "image") return Math.max(10, root.bodyFontSize - 2)
+                return root.bodyFontSize
+              }
+              font.bold: blockItem.kind === "heading"
+              font.italic: blockItem.kind === "quote" || blockItem.kind === "image"
+              color: blockItem.kind === "quote" || blockItem.kind === "image" ? root.mutedColor : root.bodyColor
+            }
+          }
+        }
       }
 
       // End-of-article marker with a way out to the source.

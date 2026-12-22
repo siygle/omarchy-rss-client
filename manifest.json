@@ -5,7 +5,7 @@
   "version": "1.1.4",
   "author": "siygle",
   "license": "MIT",
-	"description": "Built on sanjyay/rss-reeder, adding more RSS client features and bug fixes.",
+  "description": "Keyboard-driven RSS and Atom reader for the Omarchy bar: Zen reading that keeps the original article layout, categories, OPML, and AI digests from your local claude or opencode CLI.",
   "kinds": ["bar-widget"],
   "entryPoints": {
     "barWidget": "BarWidget.qml"
