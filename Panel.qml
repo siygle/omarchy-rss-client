@@ -68,12 +68,23 @@ Panel {
     bar: root.bar
     open: root.opened
     focusTarget: keyCatcher
-    contentWidth: (readerView.articleOpen && readerView.articleZenMode) || (root.currentView === "summary" && summaryView.zenMode)
+    contentWidth: readerView.articleOpen || (root.currentView === "summary" && summaryView.zenMode)
       ? panel.fittedContentWidth(panel.availableCardWidth)
       : panel.fittedContentWidth(Style.space(460))
-    contentHeight: (readerView.articleOpen && readerView.articleZenMode) || (root.currentView === "summary" && summaryView.zenMode)
+    contentHeight: readerView.articleOpen || (root.currentView === "summary" && summaryView.zenMode)
       ? panel.cappedContentHeight(panel.availableCardHeight)
       : panel.fittedContentHeight(Style.space(520))
+
+    // The shell eases the card's height between sizes but snaps its width,
+    // so ease the width the same way while the panel is on screen.
+    Behavior on contentWidth {
+      enabled: panel.open
+      NumberAnimation {
+        duration: Style.duration(200)
+        easing.type: Easing.Bezier
+        easing.bezierCurve: Style.easeOut
+      }
+    }
 
     PanelKeyCatcher {
       id: keyCatcher
@@ -113,11 +124,9 @@ Panel {
             var article = readerView.articleView
             if (event.key === Qt.Key_O) {
               readerView.openExternalItem(readerView.openedArticle)
-            } else if (event.key === Qt.Key_Z) {
-              readerView.articleZenMode = !readerView.articleZenMode
-            } else if (event.key === Qt.Key_N && readerView.articleZenMode) {
+            } else if (event.key === Qt.Key_N) {
               readerView.openAdjacentUnread(1)
-            } else if (event.key === Qt.Key_P && readerView.articleZenMode) {
+            } else if (event.key === Qt.Key_P) {
               readerView.openAdjacentUnread(-1)
             } else if (event.key === Qt.Key_M) {
               readerView.toggleReadItem(readerView.openedArticle)

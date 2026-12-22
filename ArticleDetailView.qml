@@ -13,7 +13,6 @@ Item {
   property string fetchStatus: ""
   property int readerFontSize: 16
   property real readerLineHeight: 1.3
-  property bool zenMode: false
   property bool isRead: false
   property bool hasPrevUnread: false
   property bool hasNextUnread: false
@@ -44,11 +43,9 @@ Item {
     if (blocks.length && blocks[0].type === "heading" && blocks[0].text.trim().toLowerCase() === title) blocks = blocks.slice(1)
     return blocks.length ? blocks : [{ type: "paragraph", text: root.articleText }]
   }
-  readonly property int bodyFontSize: root.zenMode ? root.readerFontSize + 1 : root.readerFontSize
-  readonly property real bodyLineHeight: root.zenMode ? Math.max(root.readerLineHeight, 1.5) : root.readerLineHeight
-  readonly property color bodyColor: root.zenMode
-    ? Qt.rgba(root.contentForeground.r, root.contentForeground.g, root.contentForeground.b, 0.9)
-    : root.contentForeground
+  readonly property int bodyFontSize: root.readerFontSize + 1
+  readonly property real bodyLineHeight: Math.max(root.readerLineHeight, 1.5)
+  readonly property color bodyColor: Qt.rgba(root.contentForeground.r, root.contentForeground.g, root.contentForeground.b, 0.9)
   readonly property int readingMinutes: root.hasReadableText ? Model.readingMinutes(root.articleText) : 0
   readonly property string metaText: {
     var parts = []
@@ -59,11 +56,9 @@ Item {
     if (root.fullText) parts.push("Full article")
     return parts.join(" · ")
   }
-  // Zen mode caps the measure at roughly 65-75 characters so long lines stay
+  // The measure is capped at roughly 65-75 characters so long lines stay
   // easy to track on wide screens.
-  readonly property real readingWidth: root.zenMode
-    ? Math.min(articleFlick.width - Style.space(32), Math.round(root.readerFontSize * 38))
-    : articleFlick.width
+  readonly property real readingWidth: Math.min(articleFlick.width - Style.space(32), Math.round(root.readerFontSize * 38))
 
   function scrollBy(delta) {
     var maxY = Math.max(0, articleFlick.contentHeight - articleFlick.height)
@@ -84,6 +79,17 @@ Item {
 
   onItemChanged: articleFlick.contentY = 0
 
+  // Opening an article eases it in while the panel grows to zen size.
+  onVisibleChanged: if (visible) enterAnimation.restart()
+
+  ParallelAnimation {
+    id: enterAnimation
+    NumberAnimation { target: root; property: "opacity"; from: 0; to: 1; duration: Style.duration(220); easing.type: Easing.OutCubic }
+    NumberAnimation { target: enterShift; property: "y"; from: Style.space(16); to: 0; duration: Style.duration(260); easing.type: Easing.OutCubic }
+  }
+
+  transform: Translate { id: enterShift }
+
   Rectangle {
     anchors.fill: parent
     color: Commons.Color.background
@@ -96,8 +102,8 @@ Item {
     anchors.right: parent.right
     height: Style.space(32)
     z: 1
-    // In zen mode the controls recede until the pointer reaches them.
-    opacity: root.zenMode && !headerHover.hovered ? 0.3 : 1.0
+    // The controls recede until the pointer reaches them.
+    opacity: headerHover.hovered ? 1.0 : 0.3
 
     Behavior on opacity { NumberAnimation { duration: Style.duration(160); easing.type: Easing.OutCubic } }
 
@@ -122,7 +128,6 @@ Item {
       }
 
       IconButton {
-        visible: root.zenMode
         icon: "󰅃"
         iconSize: root.uiFont.icon
         fontFamily: root.contentFontFamily
@@ -134,7 +139,6 @@ Item {
       }
 
       IconButton {
-        visible: root.zenMode
         icon: "󰅀"
         iconSize: root.uiFont.icon
         fontFamily: root.contentFontFamily
@@ -143,17 +147,6 @@ Item {
         opacity: active ? 1.0 : 0.35
         tip: root.hasNextUnread ? "Next unread article (N)" : "No more unread articles"
         onClicked: root.nextUnreadRequested()
-      }
-
-      Text {
-        visible: !root.zenMode
-        anchors.verticalCenter: parent.verticalCenter
-        text: "Article"
-        textFormat: Text.PlainText
-        font.family: root.contentFontFamily
-        font.pixelSize: root.uiFont.subtitle
-        font.bold: true
-        color: root.contentForeground
       }
     }
 
@@ -203,16 +196,6 @@ Item {
       }
 
       IconButton {
-        icon: "󰊴"
-        iconSize: root.uiFont.icon
-        fontFamily: root.contentFontFamily
-        foreground: root.contentForeground
-        iconColor: root.zenMode ? Commons.Color.accent : root.contentForeground
-        tip: root.zenMode ? "Exit zen mode (Z)" : "Zen mode: full-screen reading (Z)"
-        onClicked: root.zenMode = !root.zenMode
-      }
-
-      IconButton {
         icon: root.isRead ? "󰄱" : "󰄬"
         iconSize: root.uiFont.icon
         fontFamily: root.contentFontFamily
@@ -233,10 +216,10 @@ Item {
     }
   }
 
-  // Reading progress (zen mode only)
+  // Reading progress
   Rectangle {
     id: progressTrack
-    visible: root.zenMode && articleFlick.contentHeight > articleFlick.height
+    visible: articleFlick.contentHeight > articleFlick.height
     anchors.top: headerBar.bottom
     anchors.topMargin: Style.space(4)
     anchors.left: parent.left
@@ -260,25 +243,25 @@ Item {
   Flickable {
     id: articleFlick
     anchors.top: headerBar.bottom
-    anchors.topMargin: root.zenMode ? Style.space(8) : Style.space(10)
+    anchors.topMargin: Style.space(8)
     anchors.left: parent.left
     anchors.right: parent.right
     anchors.bottom: parent.bottom
     clip: true
     contentWidth: width
-    contentHeight: articleColumn.implicitHeight + articleColumn.y + (root.zenMode ? Style.space(48) : Style.space(8))
+    contentHeight: articleColumn.implicitHeight + articleColumn.y + Style.space(48)
     boundsBehavior: Flickable.StopAtBounds
 
     Column {
       id: articleColumn
       x: Math.round((articleFlick.width - width) / 2)
-      y: root.zenMode ? Style.space(28) : 0
+      y: Style.space(28)
       width: root.readingWidth
-      spacing: root.zenMode ? Style.space(14) : Style.space(10)
+      spacing: Style.space(14)
 
-      // Zen mode: metadata sits above the title as a quiet kicker.
+      // Metadata sits above the title as a quiet kicker.
       Text {
-        visible: root.zenMode && text !== ""
+        visible: text !== ""
         width: parent.width
         text: root.metaText
         wrapMode: Text.Wrap
@@ -294,22 +277,11 @@ Item {
         text: (root.item && root.item.title) ? root.item.title : "Untitled"
         wrapMode: Text.Wrap
         textFormat: Text.PlainText
-        lineHeight: root.zenMode ? 1.15 : 1.0
+        lineHeight: 1.15
         font.family: root.contentFontFamily
-        font.pixelSize: root.zenMode ? Math.round(root.readerFontSize * 1.6) : root.readerFontSize + 4
+        font.pixelSize: Math.round(root.readerFontSize * 1.6)
         font.bold: true
         color: root.contentForeground
-      }
-
-      Text {
-        visible: !root.zenMode
-        width: parent.width
-        text: root.metaText
-        wrapMode: Text.Wrap
-        textFormat: Text.PlainText
-        font.family: root.contentFontFamily
-        font.pixelSize: Math.max(10, root.readerFontSize - 4)
-        color: root.mutedColor
       }
 
       Text {
@@ -335,12 +307,10 @@ Item {
       }
 
       Rectangle {
-        width: root.zenMode ? Style.space(40) : parent.width
-        height: root.zenMode ? 2 : 1
+        width: Style.space(40)
+        height: 2
         radius: height / 2
-        color: root.zenMode
-          ? Qt.rgba(Commons.Color.accent.r, Commons.Color.accent.g, Commons.Color.accent.b, 0.6)
-          : Qt.rgba(root.contentForeground.r, root.contentForeground.g, root.contentForeground.b, 0.08)
+        color: Qt.rgba(Commons.Color.accent.r, Commons.Color.accent.g, Commons.Color.accent.b, 0.6)
       }
 
       // The body, laid out block by block the way the original page arranges
@@ -445,7 +415,6 @@ Item {
 
       // End-of-article marker with a way out to the source.
       Column {
-        visible: root.zenMode
         width: parent.width
         topPadding: Style.space(20)
         spacing: Style.space(10)

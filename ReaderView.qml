@@ -37,7 +37,6 @@ Item {
   property int selectedIndex: 0
   property bool drawerOpen: false
   property var openedArticle: null
-  property bool articleZenMode: false
   property bool markAllReadConfirming: false
   readonly property bool articleOpen: root.openedArticle !== null
   property alias articleView: articleDetailView
@@ -79,19 +78,15 @@ Item {
 
   function activateItem(item) {
     if (!item) return
-    root.articleZenMode = false
     root.openedArticle = item
     if (root.store) root.store.markItemRead(item)
   }
 
-  // Steps to the nearest unread article in the current category/search,
-  // keeping the reading mode (zen or not) the user is in.
+  // Steps to the nearest unread article in the current category/search.
   function openAdjacentUnread(direction) {
     var next = direction < 0 ? root.prevUnreadArticle : root.nextUnreadArticle
     if (!next) return
-    var zen = root.articleZenMode
     root.activateItem(next)
-    root.articleZenMode = zen
     root.selectArticleInList(next)
   }
 
@@ -118,7 +113,6 @@ Item {
   }
 
   function closeArticle() {
-    root.articleZenMode = false
     root.openedArticle = null
   }
 
@@ -658,7 +652,6 @@ Item {
     readerFontSize: root.readerFontSize
     readerLineHeight: root.readerLineHeight
     uiFont: root.uiFont
-    zenMode: root.articleZenMode
     hasPrevUnread: root.prevUnreadArticle !== null
     hasNextUnread: root.nextUnreadArticle !== null
     isRead: Model.isRead(root.readSet, root.openedArticle)
@@ -667,7 +660,6 @@ Item {
     onBackRequested: root.closeArticle()
     onOpenExternalRequested: root.openExternalItem(root.openedArticle)
     onFetchFullRequested: root.fetchFullArticle(root.openedArticle)
-    onZenModeChanged: root.articleZenMode = zenMode
     onReaderPreferencesChanged: function(fontSize, lineHeight) { root.updateReaderPreferences(fontSize, lineHeight) }
     onToggleReadRequested: root.toggleReadItem(root.openedArticle)
     onPrevUnreadRequested: root.openAdjacentUnread(-1)

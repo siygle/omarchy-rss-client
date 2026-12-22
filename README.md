@@ -27,7 +27,7 @@ A keyboard-friendly RSS 2.0 and Atom 1.0 reader for the [Omarchy](https://omarch
 ### Zen Reading Mode & Full Article View
 - **Original Article Layout**: Articles keep the structure of the original post: headings, bulleted and numbered lists, block quotes, code blocks, horizontal rules, and image descriptions. This applies both to the content the feed ships and to the full page fetched with `F`. Everything is rendered as plain text, so nothing from the page (images, scripts, trackers) loads.
 - **Full Article Fetch (`F`)**: For feeds that only include a summary, fetch the whole article from its page.
-- **Zen Mode (`Z`)**: Expands to a full-size centered reading layout with subtle reading progress bar, receding toolbar, and next/previous unread navigation (`N` / `P`).
+- **Zen Mode**: Every article opens in Zen mode: the panel eases out to a full-size centered reading layout with a subtle reading progress bar, a receding toolbar, and next/previous unread navigation (`N` / `P`).
 - **Quick Typography Adjustments**: Adjust article font size (`A-` / `A+` or `-` / `+`) and line spacing (`1.0–2.0×`) directly while reading.
 
 <details>
@@ -84,12 +84,11 @@ Under **Settings → Reading**:
 | | `/` | Focus search |
 | | `C` | Toggle category drawer |
 | | `S` | Open AI Summary |
-| **Article view** | `Z` | Toggle Zen mode |
-| | `F` | Fetch full article |
+| **Article view** | `F` | Fetch full article |
 | | `O` | Open original article in browser |
 | | `M` | Toggle read / unread |
 | | `+` (or `=`) / `-` | Increase / decrease article font size |
-| | `N` / `P` | Next / previous unread article (Zen mode) |
+| | `N` / `P` | Next / previous unread article |
 | | `J` / `K`, `Space` / `Shift+Space`, `PgUp`/`PgDn`, `Home`/`End` | Scroll article |
 | **AI Summary** | `M` | Mark all summarized articles as read |
 | | `Z` | Toggle Zen / compact panel width |
