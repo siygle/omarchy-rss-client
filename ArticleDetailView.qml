@@ -102,10 +102,11 @@ Item {
     anchors.right: parent.right
     height: Style.space(32)
     z: 1
-    // The controls recede until the pointer reaches them.
-    opacity: headerHover.hovered ? 1.0 : 0.3
+    // The controls recede until the pointer reaches them, except the back
+    // button, which stays clear as the way out.
+    property real recede: headerHover.hovered ? 1.0 : 0.3
 
-    Behavior on opacity { NumberAnimation { duration: Style.duration(160); easing.type: Easing.OutCubic } }
+    Behavior on recede { NumberAnimation { duration: Style.duration(160); easing.type: Easing.OutCubic } }
 
     HoverHandler {
       id: headerHover
@@ -133,7 +134,7 @@ Item {
         fontFamily: root.contentFontFamily
         foreground: root.contentForeground
         active: root.hasPrevUnread
-        opacity: active ? 1.0 : 0.35
+        opacity: (active ? 1.0 : 0.35) * headerBar.recede
         tip: root.hasPrevUnread ? "Previous unread article (P)" : "No previous unread article"
         onClicked: root.prevUnreadRequested()
       }
@@ -144,7 +145,7 @@ Item {
         fontFamily: root.contentFontFamily
         foreground: root.contentForeground
         active: root.hasNextUnread
-        opacity: active ? 1.0 : 0.35
+        opacity: (active ? 1.0 : 0.35) * headerBar.recede
         tip: root.hasNextUnread ? "Next unread article (N)" : "No more unread articles"
         onClicked: root.nextUnreadRequested()
       }
@@ -154,6 +155,7 @@ Item {
       anchors.right: parent.right
       anchors.verticalCenter: parent.verticalCenter
       spacing: Style.space(3)
+      opacity: headerBar.recede
 
       IconButton {
         icon: root.isFetchingFull ? "󰑐" : "󰜎"
