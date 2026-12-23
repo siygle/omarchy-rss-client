@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "io.github.siygle.omarchy-rss-client",
   "name": "Omarchy RSS Client",
-  "version": "1.1.4",
+  "version": "1.1.5",
   "author": "siygle",
   "license": "MIT",
   "description": "Keyboard-driven RSS and Atom reader for the Omarchy bar: Zen reading that keeps the original article layout, categories, OPML, and AI digests from your local claude or opencode CLI.",
