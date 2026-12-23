@@ -44,6 +44,7 @@ Standard ES modules natively shared by both Qt 6 QML and Node.js tests (`lib/mod
   - `MAX_SUBSCRIPTIONS = 1000`, `MAX_OPML_FEEDS = 1000`, `MAX_ITEMS_PER_FEED = 200`
   - `MAX_TOTAL_ARTICLES = 5000`, `MAX_READ_IDENTITIES = 5000`, `MAX_CACHED_ARTICLES = 20` (LRU)
   - `MAX_SUMMARY_ARTICLES = 40`, `MAX_PROMPT_CHARS = 80000`
+  - `MAX_LIST_DEPTH = 8` (list indent), and article text stops being built once it reaches its cap (`MAX_ARTICLE_EXCERPT_LENGTH`, `MAX_READABLE_TEXT_LENGTH`)
   - Every dynamic QML `Text` element explicitly sets `textFormat: Text.PlainText` (verified by `tests/test_plain_text.mjs`).
 
 ## Testing & Validation

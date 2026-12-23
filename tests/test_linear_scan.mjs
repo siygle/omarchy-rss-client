@@ -59,6 +59,23 @@ fast("article page of one table row with a cell per tag", () => {
 fast("article page of nested list and quote openings", () => {
   Model.extractReadableText(fill("<html><body><article>", "<ul><li><blockquote>x"));
 });
+fast("article page of deep list openings then many items (marketplace review)", () => {
+  // Each item line repeated the full nesting indent, so output grew as N².
+  const half = Math.floor(Model.MAX_ARTICLE_BYTES / 2);
+  const html = "<ul>".repeat(half / 4) + "<li>x".repeat(half / 5);
+  assert.ok(Model.htmlToReadableBlocks(html).length < 16 * html.length);
+  assert.ok(Model.extractReadableText("<html><body><article>" + html).length <= Model.MAX_READABLE_TEXT_LENGTH);
+  const feed = `${RSS}<item><guid>g</guid><description><![CDATA[${html}]]></description></item></channel></rss>`;
+  assert.ok(Model.parseFeed(feed).items[0].excerpt.length <= Model.MAX_ARTICLE_EXCERPT_LENGTH);
+});
+test("list indent stops at MAX_LIST_DEPTH", () => {
+  const deep = Model.MAX_LIST_DEPTH + 5;
+  const text = Model.htmlToReadableBlocks("<ul>".repeat(deep) + "<li>deep</li>" + "</ul>".repeat(deep) + "<ul><li>top</li></ul>");
+  assert.deepEqual(Model.articleBlocks(text), [
+    { type: "list", depth: Model.MAX_LIST_DEPTH, marker: "•", text: "deep" },
+    { type: "list", depth: 1, marker: "•", text: "top" }
+  ]);
+});
 fast("OPML file of <outline openings with no '>'", () => {
   const opml = "<opml><body>" + "<outline ".repeat(Math.floor((5 * 1024 * 1024) / 9));
   assert.deepEqual(Model.parseOpmlDetails(opml).subscriptions, []);
